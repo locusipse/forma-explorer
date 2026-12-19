@@ -1,0 +1,22 @@
+# The entries every repository's .gitignore holds, whatever its languages
+# (git:no-generated-files). Add the file of each language the repository uses,
+# then the repository's own build and output paths.
+
+# Operating system and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+# The TypeScript and JavaScript entries for a repository's .gitignore
+# (typescript:gitignore). Add them to the general entries, then your own build
+# and output paths.
+
+# Installed packages and compiler output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Coverage output
+coverage/
+public/graph.json

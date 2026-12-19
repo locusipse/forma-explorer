@@ -1,5 +1,5 @@
 {
-  "name": "forma-viewer",
+  "name": "@locusipse/forma-explorer",
   "private": true,
   "version": "0.1.0",
   "description": "A local page that draws the architecture graph that forma serve answers with.",

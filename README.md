@@ -1,4 +1,4 @@
-# Forma viewer
+# Forma Explorer
 
 A local page that draws the architecture graph. It is served by `forma
 serve`, and shows the graph as three screens, each of one level of the
@@ -56,29 +56,31 @@ graph-view edges. They move into a program query later. It is TypeScript on
 React Flow, laid out with ELK, and reads two documents, the only contracts
 with the program: `"forma": "graph-view"`, `"version": 1` from `GET
 /api/graph`, and the answers of `/api/query/<name>` and `/api/notes`. The
-page is separate from the `forma` binary and needs Node only to build and
-serve it.
+page is separate from the `forma` binary and needs Node only to build it.
 
 ## Use
 
-The architecture graph, from the repository root:
+From the root of this repository, with Node 22.12 or later and the Forma CLI installed, run
 
 ```sh
-make serve DIR=examples/graph/lending-desk
+npm ci
+npm run build
+forma serve /path/to/project --page "$PWD/dist"
 ```
 
-builds the page into `viewer/dist` and runs `forma serve` with it, on
-`http://127.0.0.1:7457/`. With the page already built, `forma serve
-examples/graph/lending-desk --page viewer/dist` is the same without the
-build. The page asks for `api/graph` beside itself, so it works under any
-address the server has.
+Open [the local viewer](http://127.0.0.1:7457/). The page uses the same origin for the graph, queries and notes.
 
-How the viewer is installed beside the binary is an open question; this
-folder is how it is built and run from a checkout.
+With a sibling [Forma checkout](https://github.com/locusipse/forma), you can also run
+`make -C ../forma serve DIR=examples/graph/lending-desk EXPLORER_DIR="$PWD"`.
+The Go CLI and API remain in Forma.
 
 ## Test
 
-`make viewer-test` type-checks, runs the tests and builds.
+Run `npm run typecheck`, `npm test` and `npm run build` after installing dependencies.
+For API changes, copy the four reviewed JSON fixtures from Forma's
+`internal/cli/testdata/serve/` to `testdata/`. Forma's `make viewer-test` compares
+the copies before testing this checkout.
+
 `testdata/lending-desk.graph-view.json` is what `forma serve` answers to
 `GET /api/graph` for the lending desk example, kept current by
 `TestServeGraphFixture`, and `testdata/lending-desk.queries.json` holds the
@@ -89,7 +91,7 @@ answers of the queries the page asks, by request path, kept current by
 and `src/ArchApp.test.tsx` for the page as it opens) read them: the pure functions in `src/arch.ts` turn them into the nodes and
 edges each screen draws, and `src/api.ts` is the page's only way to the
 server. The routes are in the
-[graph guide](../docs/guides/graph.md#serving-the-viewer).
+[graph guide](https://github.com/locusipse/forma/blob/main/docs/guides/graph.md#serving-the-viewer).
 
 ## Not built
 
