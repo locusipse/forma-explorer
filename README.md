@@ -100,3 +100,7 @@ thread screen, before and after; the server has no diff to answer with yet),
 a timeline over change records (there are none yet), notes on a node that
 become corrections, collapsing a region into one node, and editing a node in
 the page.
+
+## D3 prototype
+
+This branch adds an optional [second viewer](prototype/README.md) at `/prototype.html`. The current viewer remains at `/`.
