@@ -746,3 +746,68 @@ test("a loop inside a selected path scopes repeated command keys", () => {
   data.events[3].key = "route/standard/standard";
   assert.equal(compare(g, sheet, data).ok, false);
 });
+
+function recoveryFixture() {
+  const x = setup();
+  const { sheet, data } = x;
+  sheet.value.messages[0].retry = { maxAttempts: 2, recovery: "backup" };
+  data.mapping.bindings[0] = {
+    key: "first",
+    call: "first",
+    type: "activity",
+    recoveryKey: "fallback",
+  };
+  const events = [
+    "scheduled",
+    "retry_scheduled",
+    "failed",
+    "scheduled",
+    "completed",
+  ].map((action, i) => ({
+    id: "activity-" + i,
+    type: "activity." + action,
+    activity: i < 3 ? "a" : "b",
+    key: i < 3 ? "first" : "fallback",
+    attempt: action === "scheduled" ? undefined : "try-" + i,
+  }));
+  data.events.splice(1, 2, ...events);
+  data.run.last = data.events.length;
+  data.events.forEach((e, i) => {
+    e.seq = i + 1;
+    e.at = new Date(i * 1000).toISOString();
+  });
+  return x;
+}
+test("recovery replies at backup completion and preserves the failed attempts", () => {
+  const { g, sheet, data } = recoveryFixture();
+  const r = compare(g, sheet, data);
+  assert.equal(r.ok, true);
+  assert.equal(r.observed[1].event, data.events[5]);
+  assert.equal(r.observed[1].elapsed, 4000);
+  assert.equal(r.policies[0].status, "Recovered");
+  assert.deepEqual(r.policies[0].primary, data.events.slice(2, 4));
+});
+test("reject early, misidentified, duplicate and failed recovery", () => {
+  for (const mutate of [
+    (e, m) => (m.retry.maxAttempts = 3),
+    (e) => (e[3].type = "activity.retry_scheduled"),
+    (e) => (e[3].type = "activity.completed"),
+    (e) => (e[3].activity = "other"),
+    (e) => (e[4].activity = "a"),
+    (e) => (e[5].activity = "a"),
+    (e) => (e[5].attempt = e[2].attempt),
+    (e) => (e[5].key = "wrong"),
+    (e) => (e[5].type = "activity.failed"),
+  ]) {
+    const { g, sheet, data } = recoveryFixture();
+    mutate(data.events, sheet.value.messages[0]);
+    assert.equal(compare(g, sheet, data).ok, false, String(mutate));
+  }
+});
+test("retry mappings require a distinct fallback only when authored", () => {
+  for (const key of [undefined, "first", "second"]) {
+    const { g, sheet, data } = recoveryFixture();
+    data.mapping.bindings[0].recoveryKey = key;
+    assert.throws(() => compare(g, sheet, data), /recovery key/);
+  }
+});

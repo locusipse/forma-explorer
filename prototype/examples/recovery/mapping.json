@@ -1,0 +1,76 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "recovery-order",
+    "version": 1,
+    "source_sha256": "ca50dde2899dd7edab835cee3173b9a419391cd44a5c97ecab724ec212b720f7"
+  },
+  "bindings": [
+    {
+      "call": "lines",
+      "type": "loop",
+      "key": "lines",
+      "bindings": [
+        {
+          "call": "route",
+          "type": "alt",
+          "key": "route",
+          "cases": [
+            {
+              "id": "direct",
+              "bindings": [
+                {
+                  "key": "approve",
+                  "call": "approve",
+                  "type": "activity",
+                  "recoveryKey": "approve-backup"
+                }
+              ]
+            },
+            {
+              "id": "verify",
+              "bindings": [
+                {
+                  "call": "checks",
+                  "type": "group",
+                  "key": "checks",
+                  "bindings": [
+                    {
+                      "key": "catalog",
+                      "call": "catalog",
+                      "type": "timer",
+                      "durationMs": 1600,
+                      "item": "catalog"
+                    },
+                    {
+                      "key": "pricing",
+                      "call": "pricing",
+                      "type": "activity",
+                      "item": "pricing",
+                      "recoveryKey": "pricing-backup"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "record",
+          "call": "record",
+          "type": "timer",
+          "durationMs": 400
+        }
+      ]
+    },
+    {
+      "key": "finalize",
+      "call": "finalize",
+      "type": "timer",
+      "durationMs": 800
+    }
+  ],
+  "graph": "9a7ad71feba2fda8aa0f6509ebdcc829c2db18d57846cf562b7a25906781443c"
+}

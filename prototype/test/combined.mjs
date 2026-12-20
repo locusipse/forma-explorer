@@ -12,12 +12,25 @@ function example(name) {
     ),
   );
 }
-function combined() {
+function combined(retry = false) {
   const mapping = example("mapping.json");
   const graph = fixture();
   const node = graph.nodes.find((n) => n.kind === "feature");
   const receiver = graph.nodes.find((n) => n.kind === "service");
   const value = example("graph/" + mapping.feature + "/node.json").sequences[0];
+  if (retry) {
+    const cases = value.messages[0].loop.messages[0].choice.cases;
+    const rules = mapping.bindings[0].bindings[0].cases;
+    const calls = [
+      cases[0].messages[0],
+      cases[1].messages[0].fanOut.messages[2],
+    ];
+    const bindings = [rules[0].bindings[0], rules[1].bindings[0].bindings[1]];
+    calls.forEach((call, i) => {
+      call.retry = { maxAttempts: 2, recovery: "backup" };
+      Object.assign(bindings[i], { type: "activity", recoveryKey: "backup" });
+    });
+  }
   // Use the example's actual message structure with the viewer fixture's actors.
   function actors(messages) {
     for (const m of messages) {
@@ -49,6 +62,22 @@ function combined() {
         payload,
       });
     }
+    function recover(key, backup) {
+      const prefix = key.slice(0, key.lastIndexOf("/") + 1);
+      function emit(action, id, attempt) {
+        add("activity." + action, id === "primary" ? key : prefix + "backup", {
+          attempt_id: attempt,
+        });
+        events.at(-1).activity_id = id;
+      }
+      emit("scheduled", "primary");
+      emit("retry_scheduled", "primary", "first");
+      emit(backup ? "failed" : "completed", "primary", "second");
+      if (backup) {
+        emit("scheduled", "fallback");
+        emit("completed", "fallback", "third");
+      }
+    }
     function timer(key, duration_ms) {
       add("timer.scheduled", key, { duration_ms });
       add("timer.fired", key);
@@ -65,14 +94,15 @@ function combined() {
         history: events,
       };
     }
-    return { add, timer, finish };
+    return { add, timer, finish, recover };
   }
   const root = history(),
     children = [];
   root.add("workflow.started", null, { workflow });
   for (const i of [1, 2, 3]) {
     const prefix = "lines/" + i + "/";
-    if (i === 2) root.timer(prefix + "route/direct/approve", 1000);
+    if (i === 2 && retry) root.recover(prefix + "route/direct/approve", true);
+    else if (i === 2) root.timer(prefix + "route/direct/approve", 1000);
     else {
       const group = prefix + "route/verify/checks";
       root.add("children.requested", group, { item_count: 2, concurrency: 2 });
@@ -83,7 +113,8 @@ function combined() {
           item_key: item,
           command_key: group,
         });
-        child.timer(item, item === "pricing" ? 3600 : 1600);
+        if (retry && item === "pricing") child.recover(item, i === 3);
+        else child.timer(item, item === "pricing" ? 3600 : 1600);
         children.unshift(child.finish(item + i));
       }
       root.add("children.resolved", group, { total: 2, succeeded: 2 });
@@ -162,4 +193,21 @@ test("iteration summaries identify each route and link to the correct child hist
   rows[2].open = true;
   rows[2].querySelector('[data-child="pricing3"]').click();
   assert.equal(q(".trace-events[open]").dataset.run, "pricing3");
+});
+test("fallback belongs to its selected route and parallel child, even when keys repeat", () => {
+  const { data, result } = combined(true);
+  const r = result();
+  assert.ok(r.ok);
+  const iterations = r.steps[0].path.iterations;
+  const selected = (i) =>
+    iterations[i].steps[0].path.paths.find((p) => p.taken).result.steps[0];
+  assert.equal(
+    selected(0).nested.branches[1].policies[0].status,
+    "Retry succeeded",
+  );
+  assert.equal(selected(1).status, "Recovered");
+  assert.equal(selected(2).nested.branches[1].policies[0].status, "Recovered");
+  data.events.find((e) => e.key?.endsWith("/backup")).key =
+    "lines/1/route/direct/backup";
+  assert.equal(result().ok, false);
 });

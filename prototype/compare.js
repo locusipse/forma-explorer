@@ -108,6 +108,18 @@ export function comparison(g, sheet, data) {
     (notes.length
       ? '<p class="review">' + esc(notes.join(" · ")) + "</p>"
       : "") +
+    result.policies
+      .map((p) =>
+        p.status
+          ? "<b>" +
+            esc(p.key) +
+            " · " +
+            esc(p.status) +
+            "</b>" +
+            attemptEvidence(p)
+          : "",
+      )
+      .join("") +
     (retries.length
       ? '<p class="review">Retries · ' + retries.length + "</p>"
       : "") +
@@ -182,6 +194,8 @@ export const comparisonStyles = `
 .mixed>.trace-pair>.trace-column{display:grid;grid-template-rows:subgrid;grid-row:span var(--rows);row-gap:0}
 .mixed>.trace-pair>.trace-column>.ordered-flow{grid-row:span var(--steps);grid-template-rows:subgrid}
 }
+.attempt-log,.retry-policy{display:grid;gap:4px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;color:var(--dim);margin:7px 0}
+.attempt-log{padding:6px;border-left:2px solid #cc9032;background:#fffbf1;text-align:left}
 .nested-results:has(.ordered-flow){grid-template-columns:1fr}
 .nested-results>.has-steps{display:block;text-align:center}
 .has-steps>b{display:block;margin:4px 0 14px}
@@ -233,6 +247,29 @@ function tone(child, ok) {
         ? "failed"
         : "review";
 }
+function branchStatus(b) {
+  const policy = b.policies?.[0];
+  return policy?.status && (!policy.reply || b.ok)
+    ? policy.status
+    : statusOf(b.child, b.ok);
+}
+function attemptEvidence(p) {
+  if (!p?.status) return "";
+  const rows = p.primary.map((e, i) => {
+    const delay = Date.parse(e.retryAt) - Date.parse(e.at);
+    const detail =
+      e.type === "activity.retry_scheduled"
+        ? "retry scheduled" +
+          (Number.isFinite(delay) ? " (+" + delay + " ms)" : "")
+        : e.type.slice(9);
+    return `<span>#${e.seq} · Attempt ${i + 1} · ${esc(detail)}</span>`;
+  });
+  if (p.fallback)
+    rows.push(
+      `<span>#${p.fallback.seq} · ${esc(p.recovery)} → ${p.backup.length ? "#" + p.backup[0].seq + " " + esc(p.backup[0].type.slice(9)) : "scheduled"}</span>`,
+    );
+  return rows.length ? `<div class="attempt-log">${rows.join("")}</div>` : "";
+}
 function nestedList(group) {
   if (!group) return "";
   return `<div class="nested-results">${group.branches
@@ -240,7 +277,7 @@ function nestedList(group) {
       const id = b.messages[0].id;
       const name = id === b.rule.item ? id : id + " → " + b.rule.item;
       const elapsed = b.observed[1]?.elapsed;
-      return `<section class="${b.ordered ? "has-steps" : ""}"><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key ?? "Sequence")}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${b.child ? `<button class="child-history" data-act="child-history" data-child="${esc(b.child.id)}" aria-label="View history for ${esc(b.child.group)} / ${esc(b.child.item)}">View history</button>` : ""}${b.ordered ? observedSteps(b.ordered) : nestedList(b.nested)}</section>`;
+      return `<section class="${b.ordered ? "has-steps" : ""}"><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(branchStatus(b))}</span><small>${esc(b.rule.key ?? "Sequence")}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${attemptEvidence(b.policies?.[0])}${b.child ? `<button class="child-history" data-act="child-history" data-child="${esc(b.child.id)}" aria-label="View history for ${esc(b.child.group)} / ${esc(b.child.item)}">View history</button>` : ""}${b.ordered ? observedSteps(b.ordered) : nestedList(b.nested)}</section>`;
     })
     .join("")}</div>`;
 }
@@ -294,7 +331,9 @@ function fork(
     })
     .join("");
   const rows = branches
-    .map(({ messages, rule, child, ok, other, observed, nested, ordered }) => {
+    .map((branch) => {
+      const { messages, rule, child, ok, other, observed, nested, ordered } =
+        branch;
       const outcomes =
         child?.events.filter(
           (e) =>
@@ -309,11 +348,11 @@ function fork(
         ) ?? [];
       return `<div class="trace-pair"><section class="trace-column"><h3>Authored · ${esc(rule.call)}</h3>${sequence(g, { messages })}</section>
  <section class="trace-column"><h3>Observed · ${esc(observed[0]?.event.key ?? child?.item ?? "No child run")}</h3><div class="outcomes">
- <strong class="${tone(child, ok)}">${esc(statusOf(child, ok))}</strong>
+ <strong class="${tone(child, ok)}">${esc(branchStatus(branch))}</strong>
  ${ordered ? observedSteps(ordered) : ""}
  ${nested ? `<p>Group · ${esc(rule.key)} · ${nested.matched} / ${nested.branches.length} matched</p>${nestedList(nested)}` : ""}
  ${rule.type === "timer" ? observed.map((o) => `<p>#${o.event.seq} · ${esc(o.event.type)}${o.wrongDuration ? " · Duration differs" : ""}</p>`).join("") : ""}
- ${outcomes.map((e, i) => `<p><b>${e.attempt ? "Attempt " + (i + 1) : "Outcome"}</b> · ${e.type === "activity.retry_scheduled" ? "Retry scheduled" + (e.retryAt ? " (+" + (Date.parse(e.retryAt) - Date.parse(e.at)) + " ms)" : "") : esc(e.type.slice(9))} · #${e.seq}</p>`).join("")}
+ ${branch.policies?.length ? attemptEvidence(branch.policies[0]) : outcomes.map((e, i) => `<p><b>${e.attempt ? "Attempt " + (i + 1) : "Outcome"}</b> · ${e.type === "activity.retry_scheduled" ? "Retry scheduled" + (e.retryAt ? " (+" + (Date.parse(e.retryAt) - Date.parse(e.at)) + " ms)" : "") : esc(e.type.slice(9))} · #${e.seq}</p>`).join("")}
  ${other.length ? "<p>Additional events · " + other.map((e) => "#" + e.seq).join(", ") + "</p>" : ""}
  </div></section></div>`;
     })
@@ -348,10 +387,16 @@ function iterationOverview(iteration) {
       .map((s) => esc(s.rule.key) + " · " + esc(s.status))
       .join(" &nbsp;→&nbsp; ");
   const route = selected.map((c) => esc(c.id)).join(" / ") || "Parallel";
-  const status = iteration.ok
-    ? "Matched"
-    : (iteration.steps.find((s) => !s.ok)?.status ?? "Review");
-  return `<strong>${route}</strong> · ${esc(status)}<span class="iteration-outcomes">${branches.map((b) => `<span class="${tone(b.child, b.ok)}">${esc(b.rule.item)} · ${esc(statusOf(b.child, b.ok))}</span>`).join("")}</span>`;
+  const direct = selected
+    .flatMap((c) => c.result.steps)
+    .find((s) => s.policy?.status && s.status !== "Matched");
+  const status =
+    direct && (iteration.ok || !direct.ok)
+      ? direct.status
+      : iteration.ok
+        ? "Matched"
+        : (iteration.steps.find((s) => !s.ok)?.status ?? "Review");
+  return `<strong>${route}</strong> · ${esc(status)}<span class="iteration-outcomes">${branches.map((b) => `<span class="${tone(b.child, b.ok)}">${esc(b.rule.item)} · ${esc(branchStatus(b))}</span>`).join("")}</span>`;
 }
 function pathEvidence(step) {
   const { path, local, status } = step;
@@ -400,7 +445,7 @@ function observedSteps(result) {
           ? retries.length + (retries.length === 1 ? " retry" : " retries")
           : "",
       ].filter(Boolean);
-      return `<li><div class="step-status"><strong>${i + 1} · ${esc(rule.key)}</strong><b class="${style}">${esc(status)}</b></div><small class="step-evidence">${esc(facts.join(" · "))}</small>${pathEvidence(step)}${nestedList(nested)}</li>`;
+      return `<li><div class="step-status"><strong>${i + 1} · ${esc(rule.key)}</strong><b class="${style}">${esc(status)}</b></div><small class="step-evidence">${esc(facts.join(" · "))}</small>${attemptEvidence(step.policy)}${pathEvidence(step)}${nestedList(nested)}</li>`;
     })
     .join("");
   return (

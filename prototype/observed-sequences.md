@@ -77,3 +77,9 @@ Pin the workflow definition and version to a Forma product ID, graph hash, featu
 Keep the run ID, per-run sequence number, event kind, optional activity and attempt IDs, command key, source event reference and available causal links. Strip prompts, raw payloads, outputs and credentials. Reconstruct observations using only this allowlist. Retain a link to the original event for investigation.
 
 Deduplicate on run ID and sequence. Mark gaps and incomplete histories. Group retries under the same activity while retaining distinct attempts. Correlate completion with the scheduled activity by ID. Display failures and cancellations explicitly. Preserve concurrent intervals and avoid inferring a causal chain between siblings from adjacent sequence numbers. A deeper service-to-service sequence needs instrumentation or trace spans with explicit parentage.
+
+## Retries and recovery
+
+The [recovery workflow](examples/recovery/README.md) exercises repeated pricing checks and direct approvals. Bind a retriable call with `{"call":"approve","type":"activity","key":"approve","recoveryKey":"approve-backup"}`. Omit `recoveryKey` when the authored retry has no recovery operation. Use a distinct command key in the same scope. In the second iteration these keys resolve under `lines/2/route/direct/`. A parallel child uses its own run and local keys.
+
+A retry keeps the primary activity ID. Each recorded attempt has a distinct attempt ID. Recovery requires a final failure at the declared limit followed by a separate activity with one attempt. Its completion supplies the original reply. An early fallback, a failed backup or cancellation cannot satisfy the exchange. Retry delays use the event timestamp and scheduled target. The comparison checks observed execution, so a first-attempt success cannot establish the configured maximum or prove that a fallback would run.

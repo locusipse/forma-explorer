@@ -184,6 +184,79 @@ export function compare(g, sheet, data) {
     return structured(data, sheet.value);
   return linear(run, events, messages, m.bindings);
 }
+// A recovery completes the original exchange, but keeps its own event and
+// activity identity in the evidence. Never infer attempts from elapsed time.
+function retryTrace(run, events, b) {
+  const { maxAttempts, recovery } = b.call.retry;
+  const primary = [],
+    backup = [];
+  const trace = { primary, backup, recovery, maxAttempts, key: b.key };
+  const invalid = () => ({
+    ...trace,
+    reply: undefined,
+    status: "Invalid retry history",
+  });
+  const ids = new Set();
+  let start,
+    fallback,
+    exhausted = false,
+    done = false;
+  for (const e of events) {
+    if (e.key !== b.key && !(recovery && e.key === b.recoveryKey)) continue;
+    const isBackup = e.key !== b.key;
+    const schedule = isBackup ? fallback : start;
+    if (done || exhausted !== isBackup || !text(e.activity)) return invalid();
+    if (!schedule) {
+      if (e.type !== "activity.scheduled" || e.activity === start?.activity)
+        return invalid();
+      if (isBackup) fallback = e;
+      else start = e;
+      continue;
+    }
+    if (e.activity !== schedule.activity) return invalid();
+    if (e.type === "activity.cancelled") {
+      done = true;
+      trace.status = "Cancelled";
+      continue;
+    }
+    if (!text(e.attempt) || ids.has(e.attempt)) return invalid();
+    ids.add(e.attempt);
+    (isBackup ? backup : primary).push(e);
+    if (e.type === "activity.retry_scheduled") {
+      if (isBackup || primary.length >= maxAttempts)
+        return { ...trace, status: "Retry limit exceeded" };
+    } else if (e.type === "activity.completed") {
+      trace.reply = e;
+      trace.status = isBackup
+        ? "Recovered"
+        : primary.length > 1
+          ? "Retry succeeded"
+          : "Matched";
+      done = true;
+    } else if (e.type === "activity.failed") {
+      exhausted = true;
+      trace.status = isBackup
+        ? "Recovery failed"
+        : primary.length === maxAttempts
+          ? "Attempts exhausted"
+          : "Failed before retry limit";
+      done = isBackup || primary.length !== maxAttempts || !recovery;
+    } else return invalid();
+  }
+  if (!done && start) {
+    if (run.status === "cancelled") trace.status = "Cancelled";
+    else if (active(run))
+      trace.status = fallback
+        ? "Recovery in progress"
+        : exhausted
+          ? "Awaiting recovery"
+          : primary.length
+            ? "Retry scheduled"
+            : "In progress";
+    else trace.status ??= "Incomplete history";
+  }
+  return { ...trace, start, fallback };
+}
 function linear(run, events, messages, rules) {
   const byId = new Map(messages.map((v) => [v.id, v]));
   const replies = new Map(
@@ -214,6 +287,33 @@ function linear(run, events, messages, rules) {
       reply: replies.get(b.call),
     });
   }
+  const policies = [],
+    recoveryEvents = new Map();
+  const keys = new Set(rules.map((r) => r.key));
+  for (const b of bindings.values()) {
+    if (!b.call.retry && b.recoveryKey === undefined) continue;
+    if (
+      !b.call.retry ||
+      b.type !== "activity" ||
+      !Number.isSafeInteger(b.call.retry.maxAttempts) ||
+      b.call.retry.maxAttempts < 2 ||
+      (b.call.retry.recovery
+        ? !text(b.recoveryKey) || keys.has(b.recoveryKey)
+        : b.recoveryKey !== undefined)
+    )
+      throw Error(
+        "Expected an activity and distinct recovery key matching the authored retry policy.",
+      );
+    if (b.recoveryKey) keys.add(b.recoveryKey);
+    const policy = retryTrace(run, events, b);
+    policies.push(policy);
+    b.policy = policy;
+    if (policy.fallback && policy.reply) {
+      recoveryEvents.set(policy.primary.at(-1), b);
+      recoveryEvents.set(policy.fallback, b);
+      recoveryEvents.set(policy.reply, b);
+    }
+  }
   const attempts = new Set(),
     retries = [],
     observed = [],
@@ -223,7 +323,9 @@ function linear(run, events, messages, rules) {
   for (const e of events) {
     if (incidental.has(e.type)) continue;
     const [family, action] = e.type.split(".");
-    const key = family + ":" + e.key,
+    const recovery = recoveryEvents.get(e);
+    if (recovery && e !== recovery.policy.reply) continue;
+    const key = family + ":" + (recovery?.key ?? e.key),
       b = bindings.get(key);
     if (!b || !b.reply || e.type !== family + "." + action) {
       other.push(e);
@@ -254,9 +356,11 @@ function linear(run, events, messages, rules) {
       retries.push(e);
     } else if (
       start &&
+      (!b.policy || b.policy.reply === e) &&
       action === (family === "timer" ? "fired" : "completed") &&
       (family !== "activity" ||
-        (e.activity === start.activity && !attempts.has(e.attempt)))
+        ((recovery || e.activity === start.activity) &&
+          !attempts.has(e.attempt)))
     ) {
       if (e.attempt) attempts.add(e.attempt);
       open.delete(key);
@@ -277,7 +381,7 @@ function linear(run, events, messages, rules) {
     matched === messages.length &&
     observed.length === messages.length &&
     !other.length;
-  return { messages, observed: aligned, matched, ok, other, retries };
+  return { policies, messages, observed: aligned, matched, ok, other, retries };
 }
 
 // Every fan-out has its own item namespace. Authored call IDs set presentation
@@ -330,6 +434,11 @@ function structured(
         { kind: "call", id: rule.item },
         { kind: "reply", id: "reply:" + rule.item, replyTo: rule.item },
       ];
+      if (
+        (pair[0].retry || rule.recoveryKey !== undefined) &&
+        rule.type !== "activity"
+      )
+        throw Error("Expected an activity mapping for retry.");
       if (pair[0].sequence || rule.type === "sequence") {
         if (!pair[0].sequence || rule.type !== "sequence")
           throw Error("Expected matching sequence for " + pair[0].id + ".");
@@ -521,13 +630,22 @@ function structured(
     scopedEvents,
   ) {
     const calls = authored.filter((m) => m.kind !== "reply");
-    if (
-      depth > 32 ||
-      !Array.isArray(rules) ||
-      rules.length !== calls.length ||
-      new Set(rules.map((r) => r.key)).size !== rules.length
-    )
+    if (depth > 32 || !Array.isArray(rules) || rules.length !== calls.length)
       throw Error("Expected unique commands for each ordered step.");
+    const keys = new Set();
+    for (const r of rules) {
+      if (keys.has(r.key))
+        throw Error("Expected unique commands for each ordered step.");
+      keys.add(r.key);
+      if (r.recoveryKey === undefined) continue;
+      if (
+        !text(r.recoveryKey) ||
+        r.type !== "activity" ||
+        keys.has(r.recoveryKey)
+      )
+        throw Error("Expected a distinct recovery key for an activity.");
+      keys.add(r.recoveryKey);
+    }
     const events =
       scopedEvents ??
       (parent?.events ?? []).filter(
@@ -545,7 +663,12 @@ function structured(
     for (const r of rules) {
       if (
         ["alt", "loop"].includes(r.type) &&
-        rules.some((other) => other !== r && other.key?.startsWith(r.key + "/"))
+        rules.some(
+          (other) =>
+            other !== r &&
+            (other.key?.startsWith(r.key + "/") ||
+              other.recoveryKey?.startsWith(r.key + "/")),
+        )
       )
         throw Error("Overlapping control keys.");
     }
@@ -562,8 +685,13 @@ function structured(
           "Missing or incompatible ordered mapping for " + call.id + ".",
         );
       const key = prefix + rule.key;
+      const recoveryKey = rule.recoveryKey
+        ? prefix + rule.recoveryKey
+        : undefined;
       const local = events.filter((e) =>
-        control ? e.key?.startsWith(key + "/") : e.key === key,
+        control
+          ? e.key?.startsWith(key + "/")
+          : e.key === key || (recoveryKey && e.key === recoveryKey),
       );
       const inOrder = local.every((e, i) => events[cursor + i] === e);
       cursor += local.length;
@@ -574,7 +702,7 @@ function structured(
       let nested,
         matched = false,
         retries = [];
-      let path;
+      let path, policy;
       if (control) {
         subtrees.push(key + "/");
         const advanced = closed || cursor < events.length;
@@ -600,32 +728,39 @@ function structured(
         );
         matched = nested.ok;
       } else {
-        const result = linear(parent ?? {}, local, pair, [{ ...rule, key }]);
+        const result = linear(parent ?? {}, local, pair, [
+          { ...rule, key, recoveryKey },
+        ]);
+        policy = result.policies[0];
         matched = result.matched === 2 && !result.other.length;
         retries = result.retries;
       }
       const ok = ready && inOrder && matched;
       const violated = local.length > 0 && (!ready || !inOrder);
       const pending = active(parent ?? run);
-      const status = ok
-        ? "Matched"
-        : violated
-          ? "Order differs"
-          : path?.issue
-            ? path.issue
-            : !local.length
-              ? pending
-                ? "Waiting"
-                : "Not reached"
-              : parent?.status === "cancelled"
-                ? "Cancelled"
-                : parent?.status === "failed"
-                  ? "Failed"
-                  : pending && (control || local.length === 1 + retries.length)
-                    ? "In progress"
-                    : "Review";
+      const status =
+        policy?.status && !violated && (!policy.reply || ok)
+          ? policy.status
+          : ok
+            ? "Matched"
+            : violated
+              ? "Order differs"
+              : path?.issue
+                ? path.issue
+                : !local.length
+                  ? pending
+                    ? "Waiting"
+                    : "Not reached"
+                  : parent?.status === "cancelled"
+                    ? "Cancelled"
+                    : parent?.status === "failed"
+                      ? "Failed"
+                      : pending &&
+                          (control || local.length === 1 + retries.length)
+                        ? "In progress"
+                        : "Review";
       ready = ok;
-      return { rule, pair, local, nested, ok, status, retries, path };
+      return { rule, pair, local, nested, ok, status, retries, path, policy };
     });
     const extra =
       events.length !== cursor ||
