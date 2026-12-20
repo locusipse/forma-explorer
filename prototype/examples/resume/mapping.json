@@ -1,0 +1,42 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "reserve",
+  "workflow": {
+    "name": "resume-order",
+    "version": 1,
+    "source_sha256": "f94306909ea649d55b4c85e549cef6866197817b22e4f14d72e13e316a2d130e"
+  },
+  "bindings": [
+    {
+      "type": "activity",
+      "key": "order",
+      "call": "order"
+    },
+    {
+      "type": "group",
+      "key": "holds",
+      "call": "holds",
+      "bindings": [
+        {
+          "type": "activity",
+          "key": "reserve",
+          "call": "catalog",
+          "item": "catalog"
+        },
+        {
+          "type": "activity",
+          "key": "reserve",
+          "call": "pricing",
+          "item": "pricing"
+        }
+      ]
+    },
+    {
+      "type": "activity",
+      "key": "commit",
+      "call": "commit"
+    }
+  ],
+  "graph": "7b4c09b0d2d5044f2f7d36b5b9e2598ab05f59a84eeb6f1fe67f0708b94f3c47"
+}

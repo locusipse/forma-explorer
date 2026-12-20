@@ -166,3 +166,121 @@ test("register earlier steps inside a failed child and unwind repeated selected 
     ["jobs/a/first", "lines/2/case/book", "lines/1/case/book"],
   );
 });
+
+function reviewTrace() {
+  const pair = [
+    {
+      compensate: "release",
+      compensationPolicy: { maxAttempts: 2, manualRetry: true },
+    },
+  ];
+  const result = {
+    steps: ["order", "catalog"].map((key) => ({
+      ok: true,
+      pair,
+      local: [{ key }],
+    })),
+  };
+  const commands = [
+    { key: "commit", type: "activity.scheduled", activity: "commit", seq: 1 },
+    {
+      key: "commit",
+      type: "activity.failed",
+      activity: "commit",
+      attempt: "commit",
+      seq: 2,
+    },
+  ];
+  const key = "rollback/catalog/release";
+  const cleanup = [
+    { type: "activity.scheduled", activity: "a" },
+    { type: "activity.retry_scheduled", activity: "a", attempt: "1" },
+    { type: "activity.failed", activity: "a", attempt: "2" },
+    {
+      type: "interaction.requested",
+      key: key + "/review",
+      interaction: "question",
+    },
+    {
+      type: "interaction.answered",
+      key: key + "/review",
+      interaction: "question",
+      decision: "approve",
+    },
+    { type: "activity.scheduled", key: key + "/resume", activity: "b" },
+    {
+      type: "activity.completed",
+      key: key + "/resume",
+      activity: "b",
+      attempt: "3",
+    },
+    {
+      type: "activity.scheduled",
+      key: "rollback/order/release",
+      activity: "c",
+    },
+    {
+      type: "activity.completed",
+      key: "rollback/order/release",
+      activity: "c",
+      attempt: "4",
+    },
+  ].map((e, i) => ({ key, seq: i + 3, ...e }));
+  const check = (status = "failed") =>
+    rollback(
+      result,
+      commands,
+      cleanup,
+      { id: "root", status },
+      status !== "failed",
+    );
+  return { check, cleanup, pair };
+}
+test("restart from a durable approval, with one fresh release and remaining cleanup", () => {
+  const { check, cleanup } = reviewTrace();
+  const rest = cleanup.splice(4);
+  const pending = check("waiting_user");
+  assert.equal(pending.pending, "question");
+  assert.equal(pending.status, "Operator decision needed");
+  assert.equal(pending.plan[1].start, undefined);
+  cleanup.push(...rest);
+  const resumed = check();
+  assert.equal(resumed.done, 2);
+  assert.equal(resumed.plan[0].resume.activity, "b");
+  assert.equal(resumed.status, "Rollback complete");
+});
+test("rejection and failed manual retry leave only that release outstanding", () => {
+  for (const rejected of [true, false]) {
+    const { check, cleanup } = reviewTrace();
+    if (rejected) {
+      cleanup[4].decision = "reject";
+      cleanup.splice(5, 2);
+    } else cleanup[6].passed = false;
+    const r = check();
+    assert.equal(r.status, "Cleanup failed");
+    assert.deepEqual(
+      r.plan.map((s) => s.ok),
+      [false, true],
+    );
+  }
+});
+test("reject unmatched decisions, extra attempts, stale IDs and premature continuation", () => {
+  for (const change of [
+    (e, p) => (p[0].compensationPolicy.manualRetry = false),
+    (e, p) => (p[0].compensationPolicy.maxAttempts = 1),
+    (e) => e.splice(1, 1),
+    (e) => (e[2].attempt = "1"),
+    (e) => (e[3].key = "rollback/other/review"),
+    (e) => (e[4].interaction = "other"),
+    (e) => delete e[4].decision,
+    (e) => (e[4].decision = "reject"),
+    (e) => (e[5].activity = "a"),
+    (e) => (e[6].type = "activity.retry_scheduled"),
+    (e) => e.splice(5, 2),
+    (e) => e.splice(7, 0, ...e.slice(5, 7)),
+  ]) {
+    const { check, cleanup, pair } = reviewTrace();
+    change(cleanup, pair);
+    assert.equal(check().status, "Review rollback", String(change));
+  }
+});

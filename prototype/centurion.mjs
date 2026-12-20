@@ -1,17 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { extract } from "./observation.js";
-function read(...args) {
+function readCommand(...args) {
   const db = process.env.CENTURION_DATABASE;
   return execFileSync(
     process.env.CENTURION_BIN || "centurion",
-    [
-      ...(db ? ["--database", db] : []),
-      "--daemon",
-      "join",
-      "--json",
-      "run",
-      ...args,
-    ],
+    [...(db ? ["--database", db] : []), "--daemon", "join", "--json", ...args],
     {
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
@@ -19,6 +12,9 @@ function read(...args) {
     },
   );
 }
+const read = (...args) => readCommand("run", ...args);
+export const interactions = (status) =>
+  JSON.parse(readCommand("interaction", "list", "--status", status));
 export const list = () => JSON.parse(read("list", "--all"));
 function checkId(id) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(id)) throw Error("Invalid run ID.");
@@ -53,5 +49,23 @@ export function snapshot(run, mapping, runs) {
         .filter((r) => r.root_run_id === run.id && r.id !== run.id)
         .map((r) => ({ run: r, history: history(r.id) }))
     : [];
-  return extract(run, events, mapping, children);
+  const data = extract(run, events, mapping, children);
+  const answered = data.events.filter(
+    (e) => e.type === "interaction.answered" && e.interaction,
+  );
+  if (answered.length) {
+    const decisions = new Map(
+      interactions("answered")
+        .filter(
+          (i) =>
+            i.run_id === run.id &&
+            i.type === "approval" &&
+            ["approve", "reject"].includes(i.response),
+        )
+        .map((i) => [i.id, i.response]),
+    );
+    for (const event of answered)
+      event.decision = decisions.get(event.interaction);
+  }
+  return data;
 }

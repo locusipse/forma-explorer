@@ -18,6 +18,9 @@ export function rollback(result, events, cleanup, run, live) {
       plan.push({
         path,
         operation: call.compensate,
+        limit: call.compensationPolicy?.maxAttempts ?? 1,
+        manual: call.compensationPolicy?.manualRetry === true,
+        outcomes: [],
         key: "rollback/" + path + "/" + call.compensate,
       });
   }
@@ -105,53 +108,128 @@ export function rollback(result, events, cleanup, run, live) {
     run.status === "completed"
   )
     issues.push("No prior failure confirmed");
-  const byKey = new Map(plan.map((s) => [s.key, s]));
+  // Each phase consumes a contiguous slice of the root history. Replaying
+  // the same prefix after a restart reconstructs exactly the same cursor.
   const activities = new Set(commands.map((e) => e.activity).filter(Boolean));
   const attempts = new Set(commands.map((e) => e.attempt).filter(Boolean));
-  let pending,
-    index = 0;
-  for (const e of cleanup) {
-    const step = byKey.get(e.key);
-    if (!step) {
-      issues.push("Unexpected cleanup · " + e.key);
+  const requests = new Set();
+  let cursor = 0;
+  function activity(step, key, limit) {
+    const start = cleanup[cursor];
+    if (!start) return;
+    if (
+      start.key !== key ||
+      start.type !== "activity.scheduled" ||
+      !start.activity ||
+      activities.has(start.activity)
+    ) {
+      issues.push("Cleanup order or activity differs at #" + start.seq);
+      return;
+    }
+    activities.add(start.activity);
+    cursor++;
+    if (key === step.key) step.start = start;
+    else step.resume = start;
+    while (cursor < cleanup.length) {
+      const e = cleanup[cursor];
+      if (
+        e.key !== key ||
+        e.activity !== start.activity ||
+        !e.attempt ||
+        attempts.has(e.attempt) ||
+        ![
+          "activity.completed",
+          "activity.failed",
+          "activity.retry_scheduled",
+        ].includes(e.type)
+      ) {
+        issues.push("Unmatched cleanup event #" + e.seq);
+        return;
+      }
+      attempts.add(e.attempt);
+      cursor++;
+      step.outcomes.push(e);
+      if (e.type !== "activity.retry_scheduled") return e;
+      if (step.outcomes.length >= limit) {
+        issues.push("Cleanup attempt limit exceeded at #" + e.seq);
+        return;
+      }
+    }
+  }
+  for (const step of plan) {
+    const end = activity(step, step.key, step.limit);
+    if (!end) break;
+    step.ok = end.type === "activity.completed" && end.passed !== false;
+    if (step.ok || !step.manual) {
+      step.end = end;
       continue;
     }
-    if (e.type === "activity.scheduled") {
-      if (plan[index++] !== step) issues.push("Cleanup order differs");
-      if (pending || step.start || !e.activity || activities.has(e.activity)) {
-        issues.push("Overlapping or repeated cleanup");
-        continue;
-      }
-      activities.add(e.activity);
-      pending = step;
-      step.start = e;
-    } else if (
-      pending === step &&
-      step.start.activity === e.activity &&
-      ["activity.completed", "activity.failed"].includes(e.type) &&
-      e.attempt &&
-      !attempts.has(e.attempt)
+    step.exhausted = end;
+    if (step.outcomes.length !== step.limit) {
+      issues.push("Cleanup stopped before exhaustion");
+      break;
+    }
+    const request = cleanup[cursor];
+    if (!request) break;
+    if (
+      request.type !== "interaction.requested" ||
+      request.key !== step.key + "/review" ||
+      !request.interaction ||
+      requests.has(request.interaction)
     ) {
-      attempts.add(e.attempt);
-      step.end = e;
-      step.ok = e.type === "activity.completed" && e.passed !== false;
-      pending = undefined;
-    } else issues.push("Unmatched cleanup event #" + e.seq);
+      issues.push("Expected a unique approval request");
+      break;
+    }
+    requests.add(request.interaction);
+    step.request = request;
+    cursor++;
+    const answer = cleanup[cursor];
+    if (!answer) break;
+    if (
+      answer.type !== "interaction.answered" ||
+      answer.key !== request.key ||
+      answer.interaction !== request.interaction ||
+      !["approve", "reject"].includes(answer.decision)
+    ) {
+      issues.push("Approval decision unverified");
+      break;
+    }
+    step.answer = answer;
+    cursor++;
+    if (answer.decision === "reject") {
+      step.end = answer;
+      continue;
+    }
+    const resumed = activity(step, step.key + "/resume", 1);
+    if (!resumed) break;
+    step.end = resumed;
+    step.ok = resumed.type === "activity.completed" && resumed.passed !== false;
   }
+  if (cursor < cleanup.length)
+    issues.push("Unexpected cleanup at #" + cleanup[cursor].seq);
+  const waiting = plan.find((s) => s.request && !s.answer);
+  const pending =
+    live && run.status === "waiting_user" && !issues.length && waiting
+      ? waiting.request.interaction
+      : null;
   const done = plan.filter((s) => s.ok).length;
   const status = issues.length
     ? "Review rollback"
-    : plan.some((s) => s.end && !s.ok)
-      ? "Cleanup failed"
-      : done === plan.length
-        ? plan.length
-          ? "Rollback complete"
-          : "Nothing to undo"
-        : live
-          ? "Rolling back"
-          : "Rollback incomplete";
+    : pending
+      ? "Operator decision needed"
+      : live && plan.some((s) => !s.end)
+        ? "Rolling back"
+        : plan.some((s) => s.end && !s.ok)
+          ? "Cleanup failed"
+          : done === plan.length
+            ? plan.length
+              ? "Rollback complete"
+              : "Nothing to undo"
+            : "Rollback incomplete";
   return {
     plan,
+    pending,
+    runId: run.id,
     done,
     status,
     issues: [...new Set(issues)],

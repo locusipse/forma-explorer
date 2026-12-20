@@ -6,6 +6,65 @@ const seconds = (ms) =>
   Number.isFinite(ms)
     ? (ms / 1000).toFixed(3).replace(/\.000$/, "") + " s"
     : "unknown duration";
+function cleanupState(s, r) {
+  if (s.ok)
+    return s.resume
+      ? "Resumed and undone"
+      : s.outcomes.length > 1
+        ? "Retry succeeded"
+        : "Undone";
+  if (s.answer?.decision === "reject") return "Declined";
+  if (s.end) return s.resume ? "Manual retry failed" : "Failed";
+  if (!r.live) return s.start ? "Interrupted" : "Missing";
+  if (s.answer) return "Resuming";
+  if (s.request) return "Awaiting decision";
+  if (s.exhausted) return "Attempts exhausted";
+  if (s.outcomes.length) return "Retry scheduled";
+  return s.start ? "Running" : "Waiting";
+}
+function cleanupEvidence(s) {
+  const parts = [];
+  if (s.start) parts.push("#" + s.start.seq);
+  for (const [i, e] of s.outcomes.entries()) {
+    if (e === s.end && s.resume) continue;
+    const kind =
+      e.type === "activity.retry_scheduled"
+        ? "retry scheduled"
+        : e.type === "activity.failed" || e.passed === false
+          ? "failed"
+          : "completed";
+    parts.push(
+      "#" +
+        e.seq +
+        " " +
+        (s.limit > 1 ? "Attempt " + (i + 1) + " · " : "") +
+        kind,
+    );
+  }
+  if (s.request) parts.push("#" + s.request.seq + " Approval requested");
+  if (s.answer)
+    parts.push(
+      "#" +
+        s.answer.seq +
+        " " +
+        (s.answer.decision === "approve" ? "Approved" : "Rejected"),
+    );
+  if (s.resume)
+    parts.push(
+      "#" + s.resume.seq + " Manual retry" + (s.end ? " → #" + s.end.seq : ""),
+    );
+  return parts.join(" → ");
+}
+function operatorReview(r) {
+  if (!r.pending) return "";
+  const ids = [r.runId, r.pending];
+  if (!ids.every((id) => /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(id))) return "";
+  const cmd = "node review-cleanup.mjs MAPPING " + ids.join(" ");
+  return `<details class="cleanup-review" data-run="review-${esc(r.pending)}"><summary>Review cleanup in Centurion</summary>
+ <p>Approve one more release, or reject to leave it outstanding and continue with the next step. Check the resource before retrying.</p>
+ <p>From the prototype directory, set CENTURION_DATABASE to the source store and replace MAPPING with the trusted mapping file. Run one command.</p>
+ <code>${esc(cmd)} approve</code><code>${esc(cmd)} reject</code></details>`;
+}
 function rollbackView(r) {
   if (!r) return "";
   const reason = r.trigger
@@ -19,25 +78,13 @@ function rollbackView(r) {
     : "";
   const steps = r.plan
     .map((s, i) => {
-      const state = s.end
-        ? s.ok
-          ? "Undone"
-          : "Failed"
-        : r.live
-          ? s.start
-            ? "Running"
-            : "Waiting"
-          : s.start
-            ? "Interrupted"
-            : "Missing";
-      const events = s.start
-        ? "#" + s.start.seq + (s.end ? " → #" + s.end.seq : "")
-        : "";
-      return `<li><b>${i + 1} · ${esc(s.operation)}</b><span>${esc(s.path)}</span><small>${events}</small><strong class="${s.ok ? "matched" : s.end || !r.live ? "failed" : "progress"}">${state}</strong></li>`;
+      const state = cleanupState(s, r);
+      const events = cleanupEvidence(s);
+      return `<li><b>${i + 1} · ${esc(s.operation)}</b><span>${esc(s.path)}</span><small>${esc(events)}</small><strong class="${s.ok ? "matched" : s.end || !r.live ? "failed" : "progress"}">${state}</strong></li>`;
     })
     .join("");
   return `<section class="rollback"><header><b>${esc(r.status)}</b><span>${r.done} / ${r.plan.length} undone</span></header>
- <div>${reason}</div>${r.issues.map((i) => `<p class="review">${esc(i)}</p>`).join("")}
+ <div>${reason}</div>${operatorReview(r)}${r.issues.map((i) => `<p class="review">${esc(i)}</p>`).join("")}
  ${steps ? `<ol>${steps}</ol><small>Expected cleanup order · Reverse registration, successful work only</small>` : ""}</section>`;
 }
 export function comparison(g, sheet, data) {
@@ -189,9 +236,12 @@ export const comparisonStyles = `
 .rollback{border:1px solid #ded9f4;border-radius:12px;padding:14px;background:#f8f7ff;margin:12px 0;color:#4d5374;font-size:13px;overflow-wrap:anywhere}
 .rollback header{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap;color:#473c86;margin-bottom:6px;font-size:14px}
 .rollback ol{padding:0;display:grid;gap:6px;margin:10px 0}
-.rollback li{display:grid;align-items:center;grid-template-columns:minmax(80px,1fr) 2fr 1fr auto;gap:8px;background:white;border-radius:8px;padding:8px 12px}
+.rollback li{display:grid;align-items:center;grid-template-columns:minmax(80px,1fr) 1.5fr 2.5fr auto;gap:8px;background:white;border-radius:8px;padding:8px 12px}
+.cleanup-review{padding:10px;background:white;border-radius:8px;margin:10px 0}
+.cleanup-review summary{cursor:pointer;font-weight:600}
+.cleanup-review code{display:block;padding:8px;background:#f5f4ff;margin:6px 0;user-select:all;white-space:normal}
 .rollback small{color:var(--dim)}
-@media(max-width:720px){.rollback li{grid-template-columns:1fr auto}.rollback li span{grid-row:2;grid-column:1/-1}.rollback li small{grid-row:3}.rollback li strong{grid-row:1;grid-column:2}}
+@media(max-width:720px){.rollback li{grid-template-columns:1fr minmax(0,auto)}.rollback li span{grid-row:2;grid-column:1/-1}.rollback li small{grid-row:3;grid-column:1/-1}.rollback li strong{grid-row:1;grid-column:2}}
 .trace-summary h2{margin:0 0 5px;color:#233553;font-size:19px}
 .trace-comparison .matched,.trace-comparison .review{padding:7px 11px;border-radius:8px;color:#136658;background:#dff5ec;font-size:13px}
 .trace-comparison .review{background:#fff1d8;color:#89490a}

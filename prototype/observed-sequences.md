@@ -88,8 +88,16 @@ A retry keeps the primary activity ID. Each recorded attempt has a distinct atte
 
 On an authored leaf call, set `"compensate": "release"` to identify its undo operation. The [rollback example](examples/rollback/README.md) demonstrates a failed join, a later commit failure and a failure during cleanup.
 
-For a compensable scenario, reserve the root command prefix `rollback/`. Schedule each undo as one root activity using `rollback/<forward path>/<operation>`. The forward path includes selected case and iteration keys. When entering a child, prepend the group key and item to its local command path. For example, the catalog reservation uses `rollback/holds/catalog/reserve/release`.
+For a compensable scenario, reserve the root command prefix `rollback/`. Schedule each automatic undo as a root activity using `rollback/<forward path>/<operation>`. The forward path includes selected case and iteration keys. When entering a child, prepend the group key and item to its local command path. For example, the catalog reservation uses `rollback/holds/catalog/reserve/release`.
 
 Register completed exchanges once, using the original command path even after a successful fallback. Within each group, register siblings in authored order once the group settles. Undo in reverse order. The parent can undo a completed step inside a failed multi-step child. A failed single-call sibling contributes no reservation.
 
-Explorer displays the forward result independently of cleanup. It checks the last forward failure or unsuccessful join, cleanup order, distinct activity and attempt IDs, and paired outcomes. An explicit negative check result is retained as a boolean without copying input or output bodies. A completed rollback leaves the workflow failed. Cleanup retries, child-owned cleanup and rollback without an observable failure trigger need separate evidence and are outside this convention.
+Explorer displays the forward result independently of cleanup. It checks the last forward failure or unsuccessful join, cleanup order, distinct activity and attempt IDs, and paired outcomes. An explicit negative check result is retained as a boolean without copying input or output bodies. A completed rollback leaves the workflow failed. Child-owned cleanup and rollback without an observable failure trigger remain outside this convention.
+
+### Retry and resume cleanup
+
+Add `"compensationPolicy": {"maxAttempts": 2, "manualRetry": true}` beside `compensate`. Automatic retries keep the activity ID and use distinct attempt IDs. The first attempt counts toward the limit. Only after the last failure may the workflow request approval at `<undo key>/review`. Rejecting leaves that operation outstanding. Approval permits one fresh activity at `<undo key>/resume`. The next cleanup starts only once the current decision and any approved attempt settle.
+
+The [resume example](examples/resume/README.md) uses Centurion's durable interaction and replays the recorded prefix across daemon restarts. Discovery correlates the answered approval with its run and interaction ID via `interaction list --status answered`. The snapshot retains only the ID and approve or reject value for rollback approvals. Unverified decisions cannot demonstrate successful cleanup.
+
+Explorer shows operator instructions and reads the resulting history. Use a trusted local mapping and inspect the actual prompt in Centurion before acting. Set CENTURION_DATABASE explicitly. The operator helper verifies the installed workflow identity, waiting root, current rollback request and pending approval before invoking the local Centurion CLI in process. The daemon socket does not serve interaction answers. A browser import never authorizes or triggers a mutation.

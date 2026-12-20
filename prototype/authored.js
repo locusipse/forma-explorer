@@ -70,7 +70,7 @@ function callPolicy(m) {
   const r = m.retry;
   return (
     (m.compensate
-      ? `<small class="undo-policy">On rollback → ${esc(m.compensate)}</small>`
+      ? `<small class="undo-policy">On rollback → ${esc(m.compensate)}${m.compensationPolicy ? " · Up to " + esc(String(m.compensationPolicy.maxAttempts)) + " attempts" + (m.compensationPolicy.manualRetry ? " · Ask before one more retry" : "") : ""}</small>`
       : "") +
     (r
       ? `<small class="retry-policy">Up to ${esc(String(r.maxAttempts))} attempts${r.recovery ? " · On exhaustion → " + esc(r.recovery) : ""}</small>`

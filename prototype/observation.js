@@ -9,6 +9,11 @@ function eventsOf(history) {
     ...(e.type === "activity.completed" && e.payload?.result?.passed === false
       ? { passed: false }
       : {}),
+    ...(e.command_key?.startsWith("rollback/") &&
+    e.payload?.interaction_type === "approval" &&
+    ["interaction.requested", "interaction.answered"].includes(e.type)
+      ? { interaction: e.payload.interaction_id }
+      : {}),
     activity: e.activity_id ?? undefined,
     attempt: e.payload?.attempt_id ?? undefined,
     retryAt:
@@ -154,6 +159,15 @@ function checkHistory(run, events) {
         (!Number.isSafeInteger(e.durationMs) || e.durationMs < 0)) ||
       (e?.retryAt !== undefined &&
         (!text(e.retryAt) || !Number.isFinite(Date.parse(e.retryAt)))) ||
+      (e?.interaction !== undefined &&
+        (!text(e.interaction) ||
+          !["interaction.requested", "interaction.answered"].includes(
+            e.type,
+          ))) ||
+      (e?.decision !== undefined &&
+        (!e.interaction ||
+          e.type !== "interaction.answered" ||
+          !["approve", "reject"].includes(e.decision))) ||
       (e?.passed !== undefined && e.passed !== false) ||
       e?.seq !== i + 1 ||
       !text(e.id) ||
