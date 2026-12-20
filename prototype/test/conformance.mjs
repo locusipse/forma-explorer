@@ -198,7 +198,7 @@ test("deep links select the authored owner and escape recorded commands", async 
   assert.match(q(".uml-step:focus").textContent, /New order/);
 });
 
-import { transitionCoverage } from "../conformance.js";
+import { coverageDelta, transitionCoverage } from "../conformance.js";
 function familySample() {
   const { graph, node, data } = sample();
   const value = example("reservation");
@@ -333,4 +333,77 @@ test("nested groups resolve identical item names under the immediate parent", ()
     "holds",
     "pricing",
   ]);
+});
+
+function cancelStream(stream, events) {
+  stream.status = "cancelled";
+  const last = events.at(-1);
+  events.splice(
+    -2,
+    2,
+    { ...events.at(-2), type: "workflow.cancel_requested" },
+    { ...last, type: "workflow.cancelled" },
+  );
+}
+test("parent cancellation allows an absent join and preserves a completed sibling", () => {
+  const { data, check } = familySample();
+  cancelStream(data.run, data.events);
+  cancelStream(data.children[0], data.children[0].events);
+  const result = check();
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(
+    result.branches.map((b) => b.reason),
+    ["Completed before cancellation", "Cancelled with parent"],
+  );
+  data.events[2].type = "workflow.running";
+  assert.ok(
+    check().problems.some((p) => p.issue === "Inconsistent child join"),
+  );
+});
+test("fail-fast trigger and skipped count distinguish sibling interruption from other cancellations", () => {
+  const { data, check, value } = familySample();
+  const child = data.children[1];
+  cancelStream(child, child.events);
+  data.events[1].policy = "fail_fast";
+  const join = data.events[2];
+  Object.assign(join, { trigger: "pricing", skipped: 1, succeeded: 0 });
+  value.steps[0].next.push({ event: "interrupt", to: "cancelled" });
+  const rules = data.mapping.stateMachine.groups[0].branches[0].events;
+  rules.push({
+    type: "workflow.cancel_requested",
+    outcome: "interrupt",
+    event: "interrupt",
+    to: "cancelled",
+  });
+  const b = check().branches[0];
+  assert.equal(b.reason, "Interrupted after pricing failed");
+  assert.equal(b.model.trail[0].rule.event, "interrupt");
+  join.skipped = 0;
+  assert.equal(check().problems[0].issue, "Ambiguous sibling interruption");
+  join.trigger = "unknown";
+  assert.equal(check().problems[0].issue, "Inconsistent failure trigger");
+  child.events[1].type = "workflow.running";
+  assert.ok(
+    check().problems.some((p) => p.issue === "Missing cancellation request"),
+  );
+});
+test("coverage deltas use declared edge identity even after sorting and ignore empty cohorts", () => {
+  const { check } = familySample();
+  const r = check();
+  const [catalog, pricing] = r.branches.map((b) =>
+    transitionCoverage(b.model, b.path, [["id", r]]),
+  );
+  pricing.edges.reverse();
+  assert.deepEqual(
+    coverageDelta(pricing, catalog).map((c) => [c.edge.event, c.change]),
+    [
+      ["reserved", "Gained"],
+      ["confirm", "Gained"],
+    ],
+  );
+  assert.deepEqual(
+    coverageDelta(catalog, pricing).map((c) => c.change),
+    ["Lost", "Lost"],
+  );
+  assert.equal(coverageDelta(catalog, { ...pricing, runs: 0 }), null);
 });

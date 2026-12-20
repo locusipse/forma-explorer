@@ -39,12 +39,14 @@ export const hasChildren = (mapping) =>
 export function snapshot(run, mapping, runs) {
   const events = history(run.id);
   const wf = events[0]?.payload?.workflow;
-  if (
-    !["name", "version", "source_sha256"].every(
-      (k) => wf?.[k] === mapping.workflow[k],
-    )
-  )
-    return null;
+  const pin = [mapping.workflow, ...(mapping.revisions ?? [])].find(
+    (rev) =>
+      rev.name === mapping.workflow.name &&
+      ["name", "version", "source_sha256"].every((k) => wf?.[k] === rev[k]),
+  );
+  if (!pin) return null;
+  mapping = { ...mapping, workflow: pin };
+  delete mapping.revisions;
   const children = hasChildren(mapping)
     ? runs
         .filter((r) => r.root_run_id === run.id && r.id !== run.id)

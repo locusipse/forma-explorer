@@ -1,5 +1,9 @@
 import { esc } from "@locusipse/ui-framework";
-import { analyzeMachine, transitionCoverage } from "./conformance.js";
+import {
+  analyzeMachine,
+  transitionCoverage,
+  coverageDelta,
+} from "./conformance.js";
 import { behavior } from "./authored.js";
 import { drawBehavior } from "./behavior.js";
 import { compare } from "./observation.js";
@@ -34,7 +38,7 @@ function stateLinks(states, category) {
     .join("");
 }
 function coveragePanel({ runs, edges, covered }) {
-  const rows = edges
+  const rows = [...edges]
     .sort((a, b) => a.runs - b.runs)
     .map(
       ({ from, target, edge, hits, runs }) =>
@@ -46,16 +50,36 @@ function coveragePanel({ runs, edges, covered }) {
   return `<details data-run="coverage"><summary>Transition coverage · ${covered}/${edges.length} reachable · ${runs} run${runs === 1 ? "" : "s"}</summary>
  <p>Finished runs with the same workflow, mapping and path. Inconsistent child evidence is excluded. Gaps appear first.</p>${rows}</details>`;
 }
+function revisionPanel(current, others, baseline) {
+  const changes = coverageDelta(baseline.stats, current.stats);
+  const label = ({ stats }) =>
+    stats.covered +
+    "/" +
+    stats.edges.length +
+    " · " +
+    stats.runs +
+    " run" +
+    (stats.runs === 1 ? "" : "s");
+  return `<section class="revision-panel"><b>Coverage by revision</b>
+ <label>Baseline <select data-baseline>${others.map((o) => `<option value="${esc(o.id)}" ${o === baseline ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
+ <div>v${baseline.version} <b>${label(baseline)}</b></div>
+ <div>${esc(current.label)} <b>${label(current)}</b></div>
+ ${
+   changes === null
+     ? "No finished runs on this path for one or both revisions."
+     : changes.length
+       ? changes
+           .map(
+             ({ from, target, edge, change, previous, runs }) =>
+               `<button data-act="transition:${from.index}" class="audit-event ${change === "Lost" ? "audit-error" : "gain"}"><b>${change} · ${esc(edge.event)}${edge.guard ? " [" + esc(edge.guard) + "]" : ""}</b><span>${esc(from.title)} → ${esc(target)}</span><small>Runs hitting this edge · ${previous} → ${runs}</small></button>`,
+           )
+           .join("")
+       : "Same transitions covered."
+ }</section>`;
+}
 function signature({ mapping: m }) {
   return JSON.stringify(
-    [
-      m.product,
-      m.graph,
-      m.workflow.name,
-      m.workflow.version,
-      m.workflow.source_sha256,
-      m.stateMachine,
-    ],
+    [m.product, m.graph, m.workflow.name, m.stateMachine],
     (_, value) =>
       value && typeof value === "object" && !Array.isArray(value)
         ? Object.fromEntries(
@@ -78,17 +102,44 @@ export function drawMachine(slot, g, sheet, data, pool = new Map(), selection) {
   let controls = "",
     coverage = "";
   if (data) {
-    const families = new Map([[data.run.id, family]]);
+    const groups = new Map();
+    function add({ run }, result) {
+      const { version, source_sha256: hash } = run.workflow;
+      const id = version + "-" + hash;
+      if (!groups.has(id))
+        groups.set(id, {
+          id,
+          version,
+          label: "v" + version + " · " + hash.slice(0, 8),
+          families: new Map(),
+        });
+      groups.get(id).families.set(run.id, result);
+    }
+    add(data, family);
     const key = signature(data);
     for (const [id, other] of pool) {
       if (id === data.run.id || signature(other) !== key) continue;
       try {
-        families.set(id, compare(g, sheet, other));
+        add(other, compare(g, sheet, other));
       } catch {
         continue;
       }
     }
-    coverage = coveragePanel(transitionCoverage(model, branch?.path, families));
+    const [current, ...others] = [...groups.values()].map((group) => ({
+      ...group,
+      stats: transitionCoverage(model, branch?.path, group.families),
+    }));
+    coverage = coveragePanel(current.stats);
+    if (others.length) {
+      others.sort((a, b) => b.version - a.version);
+      const baseline =
+        others.find(
+          (o) => o.id === oldAudit?.querySelector("[data-baseline]")?.value,
+        ) ??
+        others.find((o) => o.version < current.version) ??
+        others[0];
+      coverage = revisionPanel(current, others, baseline) + coverage;
+    }
     if (family.branches.length || family.problems.length) {
       const options = [
         { model: family, path: ["Parent"], child: data.run },
@@ -96,8 +147,8 @@ export function drawMachine(slot, g, sheet, data, pool = new Map(), selection) {
       ];
       controls = `<nav class="audit-branches" aria-label="Workflow paths">${options
         .map(
-          ({ model, path, child }, i) =>
-            `<button data-stream="${i}" aria-pressed="${stream === child}">${esc(path.join(" / "))} · ${model.issues.length ? `<strong>${model.issues.length} deviation${model.issues.length === 1 ? "" : "s"}</strong>` : model.live ? "Live" : "Matched"}</button>`,
+          ({ model, path, child, reason }, i) =>
+            `<button data-stream="${i}" aria-pressed="${stream === child}">${esc(path.join(" / "))} · ${esc(reason ?? child.status.replaceAll("_", " "))} · ${model.issues.length ? `<strong>${model.issues.length} deviation${model.issues.length === 1 ? "" : "s"}</strong>` : model.live ? "Live" : "Matched"}</button>`,
         )
         .join("")}</nav>
        ${family.problems.map((p) => `<div class="audit-problem">${esc(p.path.join(" / "))} · ${esc(p.issue)}</div>`).join("")}`;
@@ -144,6 +195,14 @@ export function drawMachine(slot, g, sheet, data, pool = new Map(), selection) {
  <div class="state-board">${behavior(model)}</div><p class="trace-note">${data ? "Green marks observed transitions. Dashed red paths are absent from the model. " : ""}Amber marks states with no path from the initial state.</p></div>
  <aside>${report}</aside></div>
  ${data ? evidence(branch?.child ?? { ...data.run, events: data.events }) : ""}</div>`;
+  const baseline = slot.querySelector("[data-baseline]");
+  if (baseline)
+    baseline.onchange = () => {
+      const opened = slot.querySelector('[data-run="coverage"]').open;
+      drawMachine(slot, g, sheet, data, pool);
+      slot.querySelector('[data-run="coverage"]').open = opened;
+      slot.querySelector("[data-baseline]").focus({ preventScroll: true });
+    };
   for (const button of slot.querySelectorAll("[data-stream]"))
     button.onclick = () => {
       const child = family.branches[Number(button.dataset.stream) - 1]?.child;
@@ -174,9 +233,13 @@ export function drawMachine(slot, g, sheet, data, pool = new Map(), selection) {
     .catch(() => list.setAttribute("aria-label", "Transitions"));
 }
 export const machineStyles = `
+.revision-panel{display:grid;gap:8px;font-size:13px;padding:12px;background:#f3f6fc;border-radius:10px;color:#354768}
+.revision-panel div,.revision-panel label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.revision-panel select{font:inherit;max-width:100%;border:1px solid #bccae1;padding:4px;border-radius:6px;background:white}
+.audit .state-stage aside .gain{color:#116048;background:#def6ea;border-radius:8px}
 .audit-branches{display:flex;flex-wrap:wrap;gap:6px}
-.audit-branches button{border:1px solid #d2ddeb;border-radius:8px;padding:9px 12px;background:white;color:#38496a;cursor:pointer;overflow-wrap:anywhere}
-.audit-branches button[aria-pressed=true]{background:#e5edff;border-color:var(--accent);color:var(--accent)}
+.audit .audit-branches button{white-space:normal;max-width:100%;height:auto;display:block;line-height:1.4;border:1px solid #d2ddeb;border-radius:8px;padding:9px 12px;background:white;color:#38496a;cursor:pointer;overflow-wrap:anywhere}
+.audit .audit-branches button[aria-pressed=true]{background:#e5edff;border-color:var(--accent);color:var(--accent)}
 .audit-branches strong,.audit-problem{color:#af2542}
 .audit aside details p{font-size:12px;color:#536484}
 .audit-totals{display:flex;flex-wrap:wrap;gap:8px 20px;color:#405272;padding:12px 14px;border:1px solid #e1e6f0;border-radius:10px;background:white;font-size:13px}

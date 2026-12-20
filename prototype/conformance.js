@@ -49,7 +49,13 @@ function outcome(e) {
   if (e.type.endsWith(".completed")) return "success";
 }
 
-export function replayMachine(machine, binding, events, live) {
+export function replayMachine(
+  machine,
+  binding,
+  events,
+  live,
+  interrupted = false,
+) {
   const model = analyzeMachine(machine);
   const byId = new Map(model.steps.map((s) => [s.id, s]));
   const rules = new Map();
@@ -63,7 +69,11 @@ export function replayMachine(machine, binding, events, live) {
       (r.key !== undefined && !text(r.key)) ||
       (r.guard !== undefined && !text(r.guard)) ||
       (r.outcome !== undefined &&
-        !["approve", "reject", "success", "failure"].includes(r.outcome))
+        !(
+          ["approve", "reject", "success", "failure"].includes(r.outcome) ||
+          (r.type === "workflow.cancel_requested" &&
+            ["interrupt", "cancel"].includes(r.outcome))
+        ))
     )
       throw Error("Invalid state machine mapping or unknown destination.");
     const group = rules.get(r.type) ?? [];
@@ -85,7 +95,12 @@ export function replayMachine(machine, binding, events, live) {
   for (const event of events) {
     const candidates = rules.get(event.type);
     if (!candidates && context.has(event.type)) continue;
-    const result = outcome(event);
+    const result =
+      event.type === "workflow.cancel_requested"
+        ? interrupted
+          ? "interrupt"
+          : "cancel"
+        : outcome(event);
     // A negative check or partial join may never silently take a generic
     // success transition. Require a specific binding for that outcome.
     const needsResult = ["children.resolved", "interaction.answered"].includes(
@@ -231,4 +246,23 @@ export function transitionCoverage(model, path, families) {
     edges,
     covered: edges.filter((e) => e.runs).length,
   };
+}
+
+// Compare cohorts only after matching graph, binding and branch path.
+// Edge position is stable for one pinned authored graph, even with guards.
+export function coverageDelta(before, after) {
+  if (!before.runs || !after.runs) return null;
+  const changes = [];
+  const key = ({ from, index }) => JSON.stringify([from.id, index]);
+  const prior = new Map(before.edges.map((item) => [key(item), item]));
+  for (const item of after.edges) {
+    const previous = prior.get(key(item));
+    if (Boolean(previous.runs) === Boolean(item.runs)) continue;
+    changes.push({
+      ...item,
+      previous: previous.runs,
+      change: item.runs ? "Gained" : "Lost",
+    });
+  }
+  return changes;
 }

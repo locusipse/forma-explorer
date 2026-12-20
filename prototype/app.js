@@ -473,6 +473,7 @@ export function mountApp(
         return {
           id: run.id,
           title:
+            (sheet.machine ? "v" + run.workflow.version + " · " : "") +
             run.status.replaceAll("_", " ") +
             " · " +
             run.id.slice(-6) +

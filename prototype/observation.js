@@ -20,10 +20,19 @@ function eventsOf(history) {
     retryAt:
       e.type === "activity.retry_scheduled" ? e.payload?.retry_at : undefined,
     ...(e.type === "children.requested"
-      ? { count: e.payload?.item_count, concurrency: e.payload?.concurrency }
+      ? {
+          count: e.payload?.item_count,
+          concurrency: e.payload?.concurrency,
+          policy: e.payload?.on_failure,
+        }
       : {}),
     ...(e.type === "children.resolved"
-      ? { count: e.payload?.total, succeeded: e.payload?.succeeded }
+      ? {
+          count: e.payload?.total,
+          succeeded: e.payload?.succeeded,
+          trigger: e.payload?.triggered_by,
+          skipped: e.payload?.skipped,
+        }
       : {}),
     durationMs:
       e.type === "timer.scheduled" ? e.payload?.duration_ms : undefined,
@@ -884,7 +893,30 @@ function compareFamily(g, machine, data) {
         [end] = joins;
       const seen = !!(start || end || members.length);
       const waiting = active(parent) && !end;
+      const cancelled =
+        parent.status === "cancelled" &&
+        stream.some(
+          (e) =>
+            e.type === "workflow.cancel_requested" &&
+            e.seq > start?.seq &&
+            e.seq < parent.last,
+        );
+      const trigger =
+        start?.policy === "fail_fast" && text(end?.trigger)
+          ? members.find((c) => c.item === end.trigger && c.status === "failed")
+          : undefined;
+      const stopped = members.filter((c) => c.status === "cancelled").length;
+      const interruptedGroup =
+        trigger &&
+        Number.isSafeInteger(end.skipped) &&
+        end.skipped === stopped &&
+        stopped > 0;
       if (seen) {
+        if (trigger && stopped && !interruptedGroup)
+          report("Ambiguous sibling interruption");
+        if (end?.trigger && !trigger) report("Inconsistent failure trigger");
+        if (cancelled && !end && members.some(active))
+          report("Child still active after cancellation");
         if (
           requests.length !== 1 ||
           start?.count !== group.branches.length ||
@@ -896,7 +928,7 @@ function compareFamily(g, machine, data) {
           report("Unexpected child request");
         if (
           joins.length > 1 ||
-          (!waiting && !end) ||
+          (!waiting && !end && !cancelled) ||
           (end &&
             (end.seq <= start?.seq ||
               end.count !== start?.count ||
@@ -929,8 +961,36 @@ function compareFamily(g, machine, data) {
           problems.push({ path: where, issue: "Child definition mismatch" });
           continue;
         }
-        const model = replayMachine(value, branch, child.events, active(child));
-        branches.push({ path: where, owner: branch.owner, child, model });
+        const requested = child.events.some(
+          (e) => e.type === "workflow.cancel_requested",
+        );
+        const interrupted =
+          interruptedGroup && child.status === "cancelled" && requested;
+        const reason = interrupted
+          ? "Interrupted after " + trigger.item + " failed"
+          : child.status === "cancelled" && cancelled
+            ? "Cancelled with parent"
+            : child.status === "cancelled"
+              ? "Cancelled"
+              : child.status === "completed" && cancelled
+                ? "Completed before cancellation"
+                : null;
+        if (child.status === "cancelled" && !requested)
+          problems.push({ path: where, issue: "Missing cancellation request" });
+        const model = replayMachine(
+          value,
+          branch,
+          child.events,
+          active(child),
+          !!interrupted,
+        );
+        branches.push({
+          path: where,
+          owner: branch.owner,
+          child,
+          model,
+          reason,
+        });
         visit(child, child.events, branch, where);
       }
       for (const c of members)

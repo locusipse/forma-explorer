@@ -139,3 +139,15 @@ Select a branch above the diagram to inspect its states, deviations and event hi
 Select a run and expand **Transition coverage**. The report combines finished roots in the discovery window and imported observations with the same product, revision, workflow name, version, source hash and state machine mapping. It counts each root ID once. Live families and families with child consistency findings are excluded. Child coverage includes only runs that executed the selected group and item path.
 
 Each reachable declared transition counts once, including guarded alternatives. Edges from unreachable states and observed deviations are excluded. A loop can produce multiple traversals in one run. Select a row to locate the source state. Full coverage can coexist with unexpected transitions.
+
+### Cancellation and interruption
+
+A recorded cancellation request followed by a cancelled parent can end a group without a join. Explorer preserves completed siblings and reports any missing child evidence. For a fail-fast join, Explorer checks the trigger against the failed child and the skipped count against the cancelled siblings. A skipped count alone cannot identify a cancelled child. Inconsistent evidence excludes the family from coverage.
+
+Use two rules on `workflow.cancel_requested` with outcomes `cancel` and `interrupt` to distinguish ordinary cancellation from supported fail-fast interruption. Map `workflow.cancelled` separately for the terminal transition. A single rule without an outcome still matches both request paths.
+
+### Compare workflow revisions
+
+Add a top-level `revisions` array of additional workflow pins to the discovery mapping. Each entry needs the same workflow name and its own exact version and source_sha256. Discovery exports each observation with its actual pin. A manually imported observation can also supply a baseline.
+
+Choose a run and a branch, then select a baseline under **Coverage by revision**. The comparison requires the same product, graph, workflow name and state machine mapping, including child definition IDs. It compares parent workflow revisions against a fixed authored model. Each version and source hash has its own set of runs. A gained transition was exercised only in the selected revision, a lost one only in the baseline. Differences in sampled inputs can also change coverage. No comparison is made when either side lacks finished runs on that path. See the [interruption example](examples/interruption/README.md).
