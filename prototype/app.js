@@ -64,7 +64,6 @@ export function mountApp(
   host,
   {
     baseURL = "/",
-    classic = false,
     standalone = false,
     links = [],
     route = "",
@@ -294,9 +293,6 @@ export function mountApp(
         : icon("ChevronRight", 13) + "<b>" + s.view + "</b>") +
       "</nav>" +
       space +
-      (classic
-        ? `<a class="compare" target="_blank" rel="noopener" href="${esc(api)}classic.html">Classic UI ${icon("ExternalLink", 14)}</a>`
-        : "") +
       `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
       (n
         ? tool(
@@ -1777,6 +1773,5 @@ export function mountApp(
 if (document.currentScript?.hasAttribute("data-standalone"))
   mountApp(document.getElementById("host"), {
     standalone: true,
-    classic: document.currentScript.hasAttribute("data-classic"),
     links: JSON.parse(document.currentScript.dataset.links || "[]"),
   });

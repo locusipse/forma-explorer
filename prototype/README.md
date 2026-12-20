@@ -1,6 +1,6 @@
 # Forma Explorer guide
 
-From the repository root, run `npm ci && npm run build`. Use `forma serve /path/to/project --page "$PWD/dist" --port 7457`. Open the [product overview](http://127.0.0.1:7457/) or [Classic](http://127.0.0.1:7457/classic.html). Existing prototype links still work. Vanilla graph-view v1 projects can use the standard Forma server. Authored UML diagrams require a Forma build that supports those definitions and the diagrams query.
+From the repository root, run `npm ci && npm run build`. Use `forma serve /path/to/project --page "$PWD/dist" --port 7457`. Open the [product overview](http://127.0.0.1:7457/). Existing prototype links still work. Vanilla graph-view v1 projects can use the standard Forma server. Authored UML diagrams require a Forma build that supports those definitions and the diagrams query.
 
 Expand an architecture branch, trace a feature or open a record. Search by qualified name, full or short ID, kind, system or evaluation status.
 
@@ -12,7 +12,7 @@ Standalone links use stable product and node IDs. Explicit links take precedence
 
 Overview requests the graph and product guide. Node details load on selection and are cached for the graph revision. The network layout runs on first use. Polls read the graph every two seconds and update evaluation summaries even when its structural hash is unchanged.
 
-Run `npm test` from the repository root for both suites. Build again before serving. For a live check, serve both example projects on separate ports. In Lending Desk search for `catalog.search.ranking`, open JSON, switch to Network and go Back. In Game Engine open the move-entity thread, zoom and reload.
+Run `npm test` from the repository root for the viewer suite. Build again before serving. For a live check, serve both example projects on separate ports. In Lending Desk search for `catalog.search.ranking`, open JSON, switch to Network and go Back. In Game Engine open the move-entity thread, zoom and reload.
 
 ## Architecture, threads and impact
 
