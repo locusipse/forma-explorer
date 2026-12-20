@@ -37,7 +37,8 @@ function history(id) {
     .map((line) => JSON.parse(line));
 }
 export const hasChildren = (mapping) =>
-  mapping.group || mapping.bindings.some((r) => r.type === "group");
+  mapping.group ||
+  mapping.bindings.some((r) => ["group", "alt", "loop"].includes(r.type));
 export function snapshot(run, mapping, runs) {
   const events = history(run.id);
   const wf = events[0]?.payload?.workflow;

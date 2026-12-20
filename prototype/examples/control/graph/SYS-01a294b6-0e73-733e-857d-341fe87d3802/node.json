@@ -1,0 +1,13 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "kind": "system",
+  "name": "verification",
+  "intent": "Route orders for review.",
+  "files": [],
+  "parent": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "invariants": [
+    "Every selected line is recorded before finalization."
+  ]
+}

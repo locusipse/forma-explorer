@@ -1,0 +1,152 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "kind": "feature",
+  "audience": "product",
+  "name": "verify-order",
+  "intent": "Choose a review path and inspect up to three lines.",
+  "files": [],
+  "parent": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "requires": [
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+      "uses": [
+        {
+          "name": "approve"
+        },
+        {
+          "name": "assess"
+        },
+        {
+          "name": "inspect"
+        },
+        {
+          "name": "record"
+        },
+        {
+          "name": "finalize"
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "checks",
+      "title": "Review order",
+      "messages": [
+        {
+          "id": "route",
+          "kind": "alt",
+          "label": "Choose route",
+          "choice": {
+            "cases": [
+              {
+                "id": "standard",
+                "guard": "No review required",
+                "messages": [
+                  {
+                    "id": "approve",
+                    "kind": "call",
+                    "operation": "approve",
+                    "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                    "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+                  },
+                  {
+                    "id": "approve-ok",
+                    "kind": "reply",
+                    "label": "Confirmed",
+                    "replyTo": "approve",
+                    "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                    "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+                  }
+                ]
+              },
+              {
+                "id": "review",
+                "guard": "Review required",
+                "messages": [
+                  {
+                    "id": "assess",
+                    "kind": "call",
+                    "operation": "assess",
+                    "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                    "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+                  },
+                  {
+                    "id": "assess-ok",
+                    "kind": "reply",
+                    "label": "Confirmed",
+                    "replyTo": "assess",
+                    "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                    "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "lines",
+          "kind": "loop",
+          "label": "Check lines",
+          "loop": {
+            "guard": "While unchecked lines remain",
+            "min": 0,
+            "max": 3,
+            "messages": [
+              {
+                "id": "inspect",
+                "kind": "call",
+                "operation": "inspect",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+              },
+              {
+                "id": "inspect-ok",
+                "kind": "reply",
+                "label": "Confirmed",
+                "replyTo": "inspect",
+                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+              },
+              {
+                "id": "record",
+                "kind": "call",
+                "operation": "record",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+              },
+              {
+                "id": "record-ok",
+                "kind": "reply",
+                "label": "Confirmed",
+                "replyTo": "record",
+                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+              }
+            ]
+          }
+        },
+        {
+          "id": "finalize",
+          "kind": "call",
+          "operation": "finalize",
+          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+        },
+        {
+          "id": "finalize-ok",
+          "kind": "reply",
+          "label": "Confirmed",
+          "replyTo": "finalize",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    "Every inspected line must be recorded before the next line starts."
+  ]
+}

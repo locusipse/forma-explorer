@@ -1,0 +1,67 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "order-control",
+    "version": 1,
+    "source_sha256": "954b30d9f06076cd5934adf61c87614619514d39b1175abd48e3b7046f6d946a"
+  },
+  "bindings": [
+    {
+      "call": "route",
+      "type": "alt",
+      "key": "route",
+      "cases": [
+        {
+          "id": "standard",
+          "bindings": [
+            {
+              "call": "approve",
+              "key": "approve",
+              "type": "timer",
+              "durationMs": 1200
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "bindings": [
+            {
+              "call": "assess",
+              "key": "assess",
+              "type": "timer",
+              "durationMs": 1200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "call": "lines",
+      "type": "loop",
+      "key": "lines",
+      "bindings": [
+        {
+          "call": "inspect",
+          "key": "inspect",
+          "type": "timer",
+          "durationMs": 1200
+        },
+        {
+          "call": "record",
+          "key": "record",
+          "type": "timer",
+          "durationMs": 900
+        }
+      ]
+    },
+    {
+      "call": "finalize",
+      "key": "finalize",
+      "type": "timer",
+      "durationMs": 1200
+    }
+  ],
+  "graph": "9f480e8b063b81d5db656bbb7ca6a3433dbdb477035ff5b59f42d9afc02cd7a4"
+}

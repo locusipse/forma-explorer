@@ -72,6 +72,17 @@ export function orderedView(g, messages) {
     .map((m, i) => {
       if (m.kind === "reply") return "";
       step++;
+      if (m.choice || m.loop) {
+        const body = m.choice
+          ? m.choice.cases
+              .map(
+                (c) =>
+                  `<section><strong>${esc(c.id)}</strong> · ${esc(c.guard)}${orderedView(g, c.messages)}</section>`,
+              )
+              .join("")
+          : `<section><strong>${m.loop.min}–${m.loop.max} iterations</strong> · ${esc(m.loop.guard)}${orderedView(g, m.loop.messages)}</section>`;
+        return `<li><strong>${step} · ${esc(m.label || m.id)}</strong><span class="control-kind">${m.choice ? "ALT · Choose one" : "LOOP"}</span><div class="auth-control">${body}</div></li>`;
+      }
       if (m.kind === "parallel") {
         const group = innerGroup(g, {
           to: m.fanOut.messages[0].from,
@@ -101,7 +112,9 @@ function innerGroup(g, call) {
   return `<section class="fan-group"><strong>${esc(owner.name)} · Parallel</strong><div class="fan-branches">${branches}</div><small>Join all · ${children.length / 2} replies</small></section>`;
 }
 export function sequence(g, scenario, actors) {
-  if (scenario.messages.some((m) => m.kind === "parallel"))
+  if (
+    scenario.messages.some((m) => ["parallel", "alt", "loop"].includes(m.kind))
+  )
     return orderedView(g, scenario.messages);
   if (scenario.parallel)
     return (
@@ -300,6 +313,11 @@ export const sheetStyles = `
 .lifelines button{margin:0 8px}
 
 
+
+.control-kind{display:inline-block;font-size:11px;font-weight:600;color:#5144ad;background:#edeaff;padding:4px 8px;border-radius:6px;margin-left:10px}
+.auth-control{display:grid;gap:8px;margin-top:10px}
+.auth-control>section{padding:10px 8px 2px;border-radius:9px;background:#f7f6ff;color:#5848a6;border:1px solid #dedaf7}
+.auth-control .ordered-flow>li{color:#253750}
 .ordered-flow{list-style:none;display:grid;gap:20px;margin:0;padding:12px;min-width:0;font-size:13px;text-align:left}
 .ordered-flow>li{border:1px solid #dfe3f2;border-radius:9px;padding:12px;background:white;position:relative;min-width:0;overflow-wrap:anywhere}
 .ordered-flow>li+li:before{content:"↓";position:absolute;top:-21px;left:50%;color:#7162c5;line-height:19px}

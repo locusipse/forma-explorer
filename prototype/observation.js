@@ -177,7 +177,10 @@ export function compare(g, sheet, data) {
   if (sheet.node.id !== m.feature || sheet.value.id !== m.scenario)
     throw Error("This observation belongs to another scenario.");
   const messages = sheet.value.messages;
-  if (sheet.value.parallel || messages.some((m) => m.kind === "parallel"))
+  if (
+    sheet.value.parallel ||
+    messages.some((m) => ["parallel", "alt", "loop"].includes(m.kind))
+  )
     return structured(data, sheet.value);
   return linear(run, events, messages, m.bindings);
 }
@@ -399,9 +402,114 @@ function structured(
         matched === branches.length,
     };
   }
+  // Command paths carry the case ID or one-based iteration. Never execute
+  // authored guard text or infer a path from the workflow input.
+  function traceControl(parent, call, rule, local, prefix, depth, advanced) {
+    const keys = local.map((e) => e.key.slice(prefix.length).split("/")[0]);
+    // Partition once so each iteration only scans its own events.
+    const buckets = new Map();
+    local.forEach((e, i) => {
+      if (!buckets.has(keys[i])) buckets.set(keys[i], []);
+      buckets.get(keys[i]).push(e);
+    });
+    const children = (byParent.get(parent?.id) ?? []).filter((c) =>
+      c.group.startsWith(prefix),
+    );
+    const childKeys = children.map(
+      (c) => c.group.slice(prefix.length).split("/")[0],
+    );
+    if (call.kind === "alt") {
+      const cases = call.choice.cases;
+      if (!Array.isArray(rule.cases) || rule.cases.length !== cases.length)
+        throw Error("Expected one mapping per alternative.");
+      const paths = cases.map((c) => {
+        const binding = rule.cases.find((b) => b.id === c.id);
+        if (!binding) throw Error("Missing case mapping for " + c.id + ".");
+        const taken = keys.includes(c.id);
+        const result = order(
+          parent,
+          binding.bindings,
+          c.messages,
+          depth + 1,
+          prefix + c.id + "/",
+          advanced,
+          buckets.get(c.id) ?? [],
+        );
+        return { id: c.id, guard: c.guard, taken, result };
+      });
+      const selected = paths.filter((p) => p.taken);
+      const issue = [...keys, ...childKeys].some(
+        (id) => !selected.some((c) => c.id === id),
+      )
+        ? "Unknown path"
+        : selected.length > 1
+          ? "Multiple paths"
+          : !selected.length && advanced
+            ? "Missing path"
+            : "";
+      return {
+        paths,
+        issue,
+        ok: !issue && selected.length === 1 && selected[0].result.ok,
+      };
+    }
+    const { min, max, messages } = call.loop;
+    const ids = [...buckets.keys()];
+    const ordered =
+      ids.every((id, i) => id === String(i + 1)) &&
+      keys.every((id, i) => !i || Number(id) >= Number(keys[i - 1])) &&
+      childKeys.every((id) => buckets.has(id));
+    const issue = !ordered
+      ? "Iteration order differs"
+      : ids.length > max
+        ? "Above maximum"
+        : advanced && ids.length < min
+          ? "Below minimum"
+          : "";
+    // Check the binding once even when the loop is skipped. Only expand
+    // observed iterations, never the authored upper bound.
+    if (!ids.length)
+      order(
+        parent,
+        rule.bindings,
+        messages,
+        depth + 1,
+        prefix + "1/",
+        advanced,
+        [],
+      );
+    const iterations = ordered
+      ? ids.map((id, i) =>
+          order(
+            parent,
+            rule.bindings,
+            messages,
+            depth + 1,
+            prefix + id + "/",
+            advanced || i + 1 < ids.length,
+            buckets.get(id),
+          ),
+        )
+      : [];
+    return {
+      iterations,
+      issue,
+      min,
+      max,
+      ok: advanced && !issue && iterations.every((r) => r.ok),
+    };
+  }
   // Use the local run cursor to check barriers. Sibling event numbers and
   // wall clocks cannot establish order across different histories.
-  function order(parent, rules, authored, depth) {
+  function order(
+    parent,
+    rules,
+    authored,
+    depth,
+    prefix = "",
+    closed = parent?.status === "completed",
+    scopedEvents,
+  ) {
     const calls = authored.filter((m) => m.kind !== "reply");
     if (
       depth > 32 ||
@@ -410,39 +518,71 @@ function structured(
       new Set(rules.map((r) => r.key)).size !== rules.length
     )
       throw Error("Expected unique commands for each ordered step.");
-    const events = (parent?.events ?? []).filter(
-      (e) =>
-        !incidental.has(e.type) &&
-        ![
-          "workflow.failed",
-          "workflow.cancel_requested",
-          "workflow.cancelled",
-        ].includes(e.type),
-    );
-    const groupKeys = new Set();
+    const events =
+      scopedEvents ??
+      (parent?.events ?? []).filter(
+        (e) =>
+          (!prefix || e.key?.startsWith(prefix)) &&
+          !incidental.has(e.type) &&
+          ![
+            "workflow.failed",
+            "workflow.cancel_requested",
+            "workflow.cancelled",
+          ].includes(e.type),
+      );
+    const groupKeys = new Set(),
+      subtrees = [];
+    for (const r of rules) {
+      if (
+        ["alt", "loop"].includes(r.type) &&
+        rules.some((other) => other !== r && other.key?.startsWith(r.key + "/"))
+      )
+        throw Error("Overlapping control keys.");
+    }
     let cursor = 0,
       ready = true;
     const steps = calls.map((call) => {
       const rule = rules.find((r) => r.call === call.id);
       const fork = call.kind === "parallel";
+      const control = ["alt", "loop"].includes(call.kind);
+      if (control && rule?.type !== call.kind)
+        throw Error("Expected " + call.kind + " mapping for " + call.id + ".");
       if (!rule || !text(rule.key) || fork !== (rule.type === "group"))
         throw Error(
           "Missing or incompatible ordered mapping for " + call.id + ".",
         );
-      const local = events.filter((e) => e.key === rule.key);
+      const key = prefix + rule.key;
+      const local = events.filter((e) =>
+        control ? e.key?.startsWith(key + "/") : e.key === key,
+      );
       const inOrder = local.every((e, i) => events[cursor + i] === e);
       cursor += local.length;
-      const pair = fork
-        ? [call]
-        : [call, authored.find((r) => r.replyTo === call.id)];
+      const pair =
+        fork || control
+          ? [call]
+          : [call, authored.find((r) => r.replyTo === call.id)];
       let nested,
         matched = false,
         retries = [];
-      if (fork) {
-        groupKeys.add(rule.key);
+      let path;
+      if (control) {
+        subtrees.push(key + "/");
+        const advanced = closed || cursor < events.length;
+        path = traceControl(
+          parent,
+          call,
+          rule,
+          local,
+          key + "/",
+          depth,
+          advanced,
+        );
+        matched = path.ok;
+      } else if (fork) {
+        groupKeys.add(key);
         nested = group(
           parent,
-          rule.key,
+          key,
           rule.bindings,
           call.fanOut.messages,
           depth + 1,
@@ -450,7 +590,7 @@ function structured(
         );
         matched = nested.ok;
       } else {
-        const result = linear(parent ?? {}, local, pair, [rule]);
+        const result = linear(parent ?? {}, local, pair, [{ ...rule, key }]);
         matched = result.matched === 2 && !result.other.length;
         retries = result.retries;
       }
@@ -461,28 +601,35 @@ function structured(
         ? "Matched"
         : violated
           ? "Order differs"
-          : !local.length
-            ? pending
-              ? "Waiting"
-              : "Not reached"
-            : parent?.status === "cancelled"
-              ? "Cancelled"
-              : parent?.status === "failed"
-                ? "Failed"
-                : pending && local.length === 1 + retries.length
-                  ? "In progress"
-                  : "Review";
+          : path?.issue
+            ? path.issue
+            : !local.length
+              ? pending
+                ? "Waiting"
+                : "Not reached"
+              : parent?.status === "cancelled"
+                ? "Cancelled"
+                : parent?.status === "failed"
+                  ? "Failed"
+                  : pending && (control || local.length === 1 + retries.length)
+                    ? "In progress"
+                    : "Review";
       ready = ok;
-      return { rule, pair, local, nested, ok, status, retries };
+      return { rule, pair, local, nested, ok, status, retries, path };
     });
     const extra =
       events.length !== cursor ||
-      (byParent.get(parent?.id) ?? []).some((c) => !groupKeys.has(c.group));
+      (byParent.get(parent?.id) ?? []).some(
+        (c) =>
+          c.group.startsWith(prefix) &&
+          !groupKeys.has(c.group) &&
+          !subtrees.some((k) => c.group.startsWith(k)),
+      );
     return {
       steps,
       extra,
       matched: steps.filter((s) => s.ok).length,
-      ok: ready && !extra && parent?.status === "completed",
+      ok: ready && !extra && (prefix !== "" || parent?.status === "completed"),
     };
   }
   if (!parallel)

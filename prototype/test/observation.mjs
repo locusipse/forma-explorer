@@ -577,3 +577,172 @@ test("steps after an outstanding join wait and become unreached after cancellati
     ["Matched", "Cancelled", "Not reached"],
   );
 });
+
+function controlFixture(keys) {
+  const state = setup();
+  const { sheet, data } = state;
+  const [a, b] = sheet.value.messages;
+  const pair = (id) => [
+    { ...a, id },
+    { ...b, id: id + "-ok", replyTo: id },
+  ];
+  const timer = (id) => ({
+    call: id,
+    key: id,
+    type: "timer",
+    durationMs: 1000,
+  });
+  const cases = ["standard", "review"];
+  sheet.value.messages = [
+    {
+      kind: "alt",
+      id: "route",
+      choice: {
+        cases: cases.map((id) => ({
+          id,
+          guard: "Use " + id,
+          messages: pair(id),
+        })),
+      },
+    },
+    {
+      kind: "loop",
+      id: "lines",
+      loop: { min: 0, max: 2, guard: "More lines", messages: pair("inspect") },
+    },
+    ...pair("save"),
+  ];
+  data.mapping.bindings = [
+    {
+      type: "alt",
+      call: "route",
+      key: "route",
+      cases: cases.map((id) => ({ id, bindings: [timer(id)] })),
+    },
+    { type: "loop", call: "lines", key: "lines", bindings: [timer("inspect")] },
+    timer("save"),
+  ];
+  const [start, schedule, fire] = data.events;
+  data.events = [
+    start,
+    ...keys.flatMap((key) => [
+      { ...schedule, key },
+      { ...fire, key },
+    ]),
+    data.events.at(-1),
+  ].map((e, i) => ({
+    ...e,
+    id: "event-" + i,
+    seq: i + 1,
+    at: new Date(i * 1000).toISOString(),
+  }));
+  data.run.last = data.events.length;
+  return state;
+}
+const standard = "route/standard/standard",
+  review = "route/review/review",
+  one = "lines/1/inspect",
+  two = "lines/2/inspect";
+test("choices select exactly one path and distinguish skipped from completed iterations", () => {
+  for (const [keys, name, n] of [
+    [[standard, "save"], "standard", 0],
+    [[review, one, "save"], "review", 1],
+    [[review, one, two, "save"], "review", 2],
+  ]) {
+    const { g, sheet, data } = controlFixture(keys);
+    const r = compare(g, sheet, data);
+    assert.ok(r.ok);
+    assert.deepEqual(
+      r.steps[0].path.paths.filter((c) => c.taken).map((c) => c.id),
+      [name],
+    );
+    assert.equal(r.steps[1].path.iterations.length, n);
+  }
+});
+test("unknown, missing and conflicting paths, gapped and excess iterations cannot match", () => {
+  for (const [keys, index, issue] of [
+    [[standard, review, "save"], 0, "Multiple paths"],
+    [["route/foreign/other", "save"], 0, "Unknown path"],
+    [["save"], 0, "Missing path"],
+    [[review, two, "save"], 1, "Iteration order differs"],
+    [[review, one, two, one, "save"], 1, "Iteration order differs"],
+    [[review, one, two, "lines/3/inspect", "save"], 1, "Above maximum"],
+  ]) {
+    const { g, sheet, data } = controlFixture(keys);
+    const r = compare(g, sheet, data);
+    assert.equal(r.ok, false);
+    assert.equal(r.steps[index].status, issue);
+  }
+  const { g, sheet, data } = controlFixture([review, "save"]);
+  sheet.value.messages[1].loop.min = 1;
+  assert.equal(compare(g, sheet, data).steps[1].status, "Below minimum");
+  data.mapping.bindings[0].cases.pop();
+  assert.throws(() => compare(g, sheet, data));
+});
+test("active and interrupted loop histories cannot report an unproven exit", () => {
+  const { g, sheet, data } = controlFixture([review, one, two]);
+  data.events.length = data.run.last = 3;
+  data.run.status = "running";
+  assert.equal(compare(g, sheet, data).steps[1].status, "Waiting");
+  const active = controlFixture([review, one, two]).data;
+  active.events.length = active.run.last = 6;
+  active.run.status = "waiting_timer";
+  const step = compare(g, sheet, active).steps[1];
+  assert.equal(step.status, "In progress");
+  assert.deepEqual(
+    step.path.iterations.map((i) => i.ok),
+    [true, false],
+  );
+  active.run.status = "cancelled";
+  active.run.last++;
+  active.events.push({
+    seq: 7,
+    id: "cancel",
+    at: new Date(7000).toISOString(),
+    type: "workflow.cancelled",
+  });
+  assert.deepEqual(
+    compare(g, sheet, active).steps.map((s) => s.status),
+    ["Matched", "Cancelled", "Not reached"],
+  );
+});
+test("guard text is escaped and iteration details show individual events", async (t) => {
+  const { data, graph, sheet } = controlFixture([review, one, two, "save"]);
+  sheet.value.messages[0].choice.cases[1].guard = "<img src=x>";
+  const { q, w, mount, until } = viewer(
+    t,
+    graph,
+    "#ref=" + graph.product.id + "&view=Map&diagram=sequence&run=run-1",
+  );
+  const fetch = w.fetch;
+  w.fetch = async (url) =>
+    url.endsWith("centurion-runs.json")
+      ? { ok: true, json: async () => ({ runs: [data] }) }
+      : fetch(url);
+  t.after(mount());
+  await until(() => q(".iteration-list"));
+  assert.equal(q(".mixed img"), null);
+  assert.match(q(".taken").textContent, /<img src=x>/);
+  assert.equal(q(".iteration-list").querySelectorAll("details").length, 2);
+  assert.match(q(".iteration-list details").textContent, /#4 → #5/);
+});
+
+test("a loop inside a selected path scopes repeated command keys", () => {
+  const { g, sheet, data } = controlFixture([
+    "route/review/lines/1/inspect",
+    "route/review/lines/2/inspect",
+    "save",
+  ]);
+  const messages = sheet.value.messages;
+  messages[0].choice.cases[1].messages = messages.splice(1, 1);
+  const bindings = data.mapping.bindings;
+  bindings[0].cases[1].bindings = bindings.splice(1, 1);
+  const result = compare(g, sheet, data);
+  assert.ok(result.ok);
+  assert.equal(
+    result.steps[0].path.paths[1].result.steps[0].path.iterations.length,
+    2,
+  );
+  data.events[3].key = "route/standard/standard";
+  assert.equal(compare(g, sheet, data).ok, false);
+});

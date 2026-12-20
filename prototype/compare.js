@@ -186,6 +186,14 @@ export const comparisonStyles = `
 .nested-results>.has-steps{display:block;text-align:center}
 .has-steps>b{display:block;margin:4px 0 14px}
 .has-steps>small{display:block;margin:12px 0 0}
+
+.path-cases,.iteration-list{display:grid;gap:10px;margin-top:12px}
+.path-cases>section,.iteration-list details{border:1px solid var(--line);padding:11px;border-radius:8px;background:#f8f9fc;color:var(--dim)}
+.path-cases>section.taken{border-color:#99d7cc;background:#effbf8;color:#155f56}
+.path-cases small{display:block;color:inherit;margin:4px 0}
+.iteration-list summary{cursor:pointer;line-height:1.7;font-size:12px}
+.iteration-list summary b{display:inline-block;border-radius:50%;background:#e4e7fd;color:#48409b;text-align:center;min-width:22px;margin-right:8px}
+.iteration-list>details[open]{background:white}
 .observed-flow .step-status{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
 .observed-flow .nested-results{margin-top:10px}
 .observed-flow .step-evidence{display:block;margin-top:10px;color:var(--dim);font-size:12px}
@@ -315,6 +323,28 @@ function fork(
  ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
 }
 
+function pathEvidence(step) {
+  const { path, local, status } = step;
+  if (!path) return "";
+  if (path.paths)
+    return `<div class="path-cases">${path.paths.map((c) => `<section class="${c.taken ? "taken" : ""}"><b>${esc(c.id)}</b> · ${esc(c.guard)}<small>${c.taken ? "Selected" : local.length ? "Not selected" : "No evidence"}</small>${c.taken ? observedSteps(c.result) : ""}</section>`).join("")}</div>`;
+  const n = path.iterations.length;
+  const count = path.iterations.filter((r) => r.ok).length;
+  const summary = n
+    ? `${count} of ${n} iterations complete`
+    : status === "Matched"
+      ? "0 iterations · Skipped"
+      : "No iterations observed";
+  return `<div class="iteration-list"><b>${summary}</b>${path.iterations
+    .map((iteration, i) => {
+      const events = iteration.steps.flatMap((s) => s.local);
+      const summary = iteration.steps
+        .map((s) => esc(s.rule.key) + " · " + esc(s.status))
+        .join(" &nbsp;→&nbsp; ");
+      return `<details data-run="iteration-${esc(events[0]?.id ?? String(i))}"><summary><b>${i + 1}</b><span>${summary}</span></summary>${observedSteps(iteration)}</details>`;
+    })
+    .join("")}</div>`;
+}
 function observedSteps(result) {
   const rows = result.steps
     .map((step, i) => {
@@ -334,13 +364,15 @@ function observedSteps(result) {
           : "";
       const facts = [
         rule.type === "group" ? "Fork and join" : rule.type,
-        local.map((e) => "#" + e.seq).join(" → "),
+        local.length > 3
+          ? "#" + local[0].seq + " – #" + local.at(-1).seq
+          : local.map((e) => "#" + e.seq).join(" → "),
         interval,
         retries.length
           ? retries.length + (retries.length === 1 ? " retry" : " retries")
           : "",
       ].filter(Boolean);
-      return `<li><div class="step-status"><strong>${i + 1} · ${esc(rule.key)}</strong><b class="${style}">${esc(status)}</b></div><small class="step-evidence">${esc(facts.join(" · "))}</small>${nestedList(nested)}</li>`;
+      return `<li><div class="step-status"><strong>${i + 1} · ${esc(rule.key)}</strong><b class="${style}">${esc(status)}</b></div><small class="step-evidence">${esc(facts.join(" · "))}</small>${pathEvidence(step)}${nestedList(nested)}</li>`;
     })
     .join("");
   return (
@@ -358,6 +390,6 @@ function mixed(g, sheet, { run, events, children = [], asOf }, result) {
  <strong class="${tone(run, result.ok)}">${result.matched} / ${result.steps.length} steps matched</strong></div>
  ${result.extra ? '<p class="review">Unmapped commands or children</p>' : ""}<div class="trace-pair" style="--steps:${result.steps.length};--rows:${result.steps.length + 1}"><section class="trace-column"><h3>Authored · Forma</h3>${orderedView(g, sheet.value.messages)}</section>
  <section class="trace-column"><h3>Observed · Centurion</h3>${observedSteps({ ...result, extra: false })}</section></div>
- <p class="trace-note">Steps run in order. Each parallel group waits for all replies. Event numbers belong to the enclosing run.</p>
+ <p class="trace-note">Steps run in order. Event numbers belong to the enclosing run. Branches and iterations are identified by command keys.</p>
  ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
 }

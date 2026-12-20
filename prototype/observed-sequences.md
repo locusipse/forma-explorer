@@ -49,6 +49,14 @@ Map a parallel step with its ID in `call`, `type: "group"`, the Centurion comman
 
 Explorer compares the parent event numbers for each request and resolution. A downstream schedule before a join shows **Order differs**. A later step with no evidence shows **Waiting** during execution and **Not reached** after failure or cancellation. Child event numbers are local to that child. A nested failure does not erase successful siblings.
 
+## Choices and loops
+
+The [order review example](examples/control/README.md) uses `kind: "alt"` with guarded `choice.cases` and `kind: "loop"` with a bounded `loop.messages` body. Declare the messages once in the graph. Map the choice with `type: "alt"`, a command prefix in `key` and a `cases` array of case IDs and bindings. Map the loop with `type: "loop"`, a prefix and body bindings.
+
+Use slash-separated command paths. For instance, `route/review/assess` identifies the review case of route. Commands `lines/1/inspect` and `lines/1/record` belong to iteration one. Nested constructs extend the prefix. Scope command keys to their run. A parallel child starts its own command namespace.
+
+Each path needs observable evidence. The comparison cannot prove the business condition evaluated correctly. Unknown or conflicting paths, iteration gaps, interleaving and out-of-range counts require review. A loop exit needs a later command or successful completion. A body that produces no observable events cannot establish its iteration count. Distinct iteration keys separate loop iterations from retries of an activity.
+
 ## Available evidence
 
 - Centurion Explorer's `src/prototype.ts` reads `run.get` and follows `run.follow` from a sequence cursor. It checks completeness against the last event sequence. Use raw events before the stage projection. The stage view groups retries and loses intermediate detail.
