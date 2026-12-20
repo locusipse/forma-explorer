@@ -21,3 +21,9 @@ Open **Architecture map** for the top-level systems and external dependencies. S
 Choose a feature in **Thread** to see the components Forma reports, grouped by level with their owning systems. Select a component for a clickable shortest path along recorded requirements. The **Impact** tab lists direct callers and the features returned by Forma's dependents query. Select a feature to open its thread with the original component highlighted. Back restores the Impact tab. A missing path is shown explicitly. Owning systems added for context do not imply a dependency.
 
 For a live check on Lending Desk, open lending, select loans, open Impact and follow borrow-a-book. Select catalog.model to trace through loans and catalog.search. On Game Engine, switch among all four features and check that the lanes wrap on narrow screens.
+
+## Contracts and evaluations
+
+Select a component or feature and open **Contract** to inspect its intent, requirements and evaluation definitions. For example, open Lending Desk’s loans service to see the search provider’s inputs, outputs, promises and latency budget. **Checks** shows individual results, measurements and source locations. A stale failure describes the last recorded outcome. Select an affected descendant in **Details** or **Checks** to inspect its results directly.
+
+Only the open Contract or Checks panel requests evaluation data during live refresh. Links preserve the selected tab. The Markdown body of a record is available under **Document**.

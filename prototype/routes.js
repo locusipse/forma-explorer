@@ -54,7 +54,17 @@ export function decode(g, base, url) {
     if (!p.has("sel")) state.sel = state.feature;
   }
   if (view === "Neighbors" && !p.has("focus")) state.focus = state.sel;
-  if (["Impact", "Details", "Notes", "Contract", "JSON"].includes(p.get("tab")))
-    state.tab = p.get("tab");
+  if (
+    [
+      "Impact",
+      "Details",
+      "Notes",
+      "Document",
+      "Checks",
+      "Contract",
+      "JSON",
+    ].includes(p.get("tab"))
+  )
+    state.tab = p.get("tab") === "Notes" ? "Document" : p.get("tab");
   return state;
 }

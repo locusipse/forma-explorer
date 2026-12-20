@@ -1,3 +1,4 @@
+import { metadata, panel, inspectorStyles, healthStyles } from "./inspector.js";
 import {
   columnsFor,
   dependencyPath,
@@ -61,11 +62,14 @@ export function mountApp(
     accent:
       styles +
       analysisStyles +
+      inspectorStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
   const { load, detail, query } = backend(api, signal);
-  let timer;
+  let timer, updateChecks;
+  const health = document.createElement("style");
+  root.append(health);
   const modal = $("modal"),
     app = $("app");
   const openGroups = new Set();
@@ -649,7 +653,9 @@ export function mountApp(
     return [
       "Details",
       ...(!isRecord(n) && n.kind !== "feature" ? ["Impact"] : []),
-      n.text ? "Notes" : "Contract",
+      ...(!isRecord(n) ? ["Contract"] : []),
+      "Checks",
+      ...(n.text ? ["Document"] : []),
       "JSON",
     ];
   }
@@ -659,6 +665,7 @@ export function mountApp(
       : [n.label + "/text.md", n.text, "Markdown"];
   }
   async function inspector() {
+    updateChecks = null;
     const id = ++inspectId;
     if (!n) {
       $("inspect").replaceChildren();
@@ -707,75 +714,41 @@ export function mountApp(
       }
       return;
     }
-    if (["JSON", "Notes", "Input"].includes(s.tab))
+    if (["JSON", "Document", "Input"].includes(s.tab))
       return reader(b, ...docFor());
-    if (s.tab === "Contract") {
-      const source = {
-        intent: n.source.intent,
-        requires: g.edges
-          .filter((e) => e.from === n.id && e.kind === "requires")
-          .map((e) => ({ ...e, node: e.to })),
+    if (s.tab === "Contract" || s.tab === "Checks") {
+      const target = n,
+        checks = s.tab === "Checks";
+      b.innerHTML = '<p role="status">Loading evaluations…</p>';
+      let last = "",
+        busy = false;
+      updateChecks = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const data = await query("evals", target.id);
+          if (signal.aborted || id !== inspectId) return;
+          const html = panel(g, target, data.evals, checks);
+          if (html !== last) {
+            const top = b.scrollTop;
+            b.innerHTML = last = html;
+            b.scrollTop = top;
+          }
+        } catch {
+          if (id === inspectId && !signal.aborted) {
+            last = "";
+            b.innerHTML = btn(
+              "retry-detail",
+              "Retry evaluations",
+              "",
+              "border wide",
+            );
+          }
+        } finally {
+          busy = false;
+        }
       };
-      b.innerHTML =
-        label("Intent") +
-        "<p>" +
-        esc(source.intent || "No intent recorded.") +
-        "</p>" +
-        ["exposes", "requires", "accept"]
-          .filter((k) => source[k]?.length)
-          .map(
-            (k) =>
-              label(k === "accept" ? "Acceptance criteria" : k) +
-              source[k]
-                .map((obj) => {
-                  const target = g.byId.get(obj.node);
-                  return (
-                    "<div class=contract>" +
-                    (target
-                      ? btn(
-                          "focus:" + target.idx,
-                          target.name,
-                          "Box",
-                          "textlink",
-                        )
-                      : "<b>" +
-                        esc(obj.name || obj.names?.join(", ")) +
-                        "</b>") +
-                    (obj.promise ? "<p>" + esc(obj.promise) + "</p>" : "") +
-                    (obj.uses || []).map((v) => mono(v.name)).join(" ") +
-                    (obj.budget
-                      ? "<p>" +
-                        esc(obj.budget.measure) +
-                        " · " +
-                        esc(obj.budget.under) +
-                        "</p>"
-                      : "") +
-                    ["given", "when", "then", "takes", "gives"]
-                      .filter((j) => obj[j])
-                      .map(
-                        (j) =>
-                          "<p><b>" +
-                          cap(j) +
-                          "</b> " +
-                          esc(
-                            [obj[j]]
-                              .flat()
-                              .map((a) =>
-                                typeof a === "string" ? a : JSON.stringify(a),
-                              )
-                              .join(", "),
-                          ) +
-                          "</p>",
-                      )
-                      .join("") +
-                    "</div>"
-                  );
-                })
-                .join(""),
-          )
-          .join("") +
-        btn("tab:JSON", "View query JSON", "Braces", "border wide");
-      return;
+      return updateChecks();
     }
     const links = (k, other, heading) => {
       const rel = g[k].get(n.id) || [];
@@ -811,7 +784,7 @@ export function mountApp(
         ? btn("tab:Impact", "Show affected features", "Route", "border wide")
         : "") +
       (n.text
-        ? btn("tab:Notes", "Read notes", "FileText", "border wide")
+        ? btn("tab:Document", "Read document", "FileText", "border wide")
         : "") +
       (s.view !== "Neighbors" || s.focus !== s.sel
         ? btn("focus:" + n.idx, "Explore neighbors", "Focus", "primary wide")
@@ -834,7 +807,7 @@ export function mountApp(
             ),
           )
         : "") +
-      field("Evaluations", n.evals.total + " · " + esc(n.evals.status)) +
+      metadata(g, n) +
       (n.source.status ? field("Status", esc(n.source.status)) : "") +
       links("from", "to", "Outgoing") +
       links("to", "from", "Incoming") +
@@ -1034,6 +1007,13 @@ export function mountApp(
       dismiss();
       return drill(idx);
     }
+    if (a === "checks") {
+      dismiss();
+      return go(
+        { ...s, view: "Neighbors", sel: idx, focus: idx, tab: "Checks" },
+        true,
+      );
+    }
     if (a === "trace") {
       dismiss();
       return trace(idx, s.sel);
@@ -1172,6 +1152,7 @@ export function mountApp(
         return;
       }
       if (!result) {
+        updateChecks?.();
         status("Live");
         return;
       }
@@ -1183,6 +1164,8 @@ export function mountApp(
           v.flagged = item.flagged;
         }
         g.summary = result.summary;
+        health.textContent = healthStyles(g.nodes);
+        updateChecks?.();
         if (s.view === "Overview") {
           const scroll = $("content").scrollTop;
           draw();
@@ -1193,6 +1176,7 @@ export function mountApp(
           previous = s ? snapshot() : null;
         ingest(result.data);
         g = sets[0];
+        health.textContent = healthStyles(g.nodes);
         g.all = hierarchy(g.nodes);
         g.tree = hierarchy(
           g.nodes.filter((v) => !isRecord(v) && v.kind !== "feature"),

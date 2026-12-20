@@ -21,6 +21,7 @@ export function backend(base, signal) {
         get("query/" + name + "?ref=" + encodeURIComponent(id))
           .then((answer) => {
             const fields = {
+              evals: ["node", "evals"],
               thread: ["feature", "components"],
               dependents: ["component", "features"],
               neighbours: ["node", "requires", "required_by"],
@@ -31,6 +32,7 @@ export function backend(base, signal) {
                 fields.slice(1).some((field) => !Array.isArray(answer[field])))
             )
               throw Error("Unexpected Forma answer");
+            if (name === "evals") current.delete(key);
             return answer;
           })
           .catch((error) => {

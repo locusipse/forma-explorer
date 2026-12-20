@@ -45,7 +45,9 @@ export function overview(g, notice, kindIcon) {
       v.inside?.failing?.length
         ? v.inside.failing.length + " failing inside"
         : v.inside?.stale?.length
-          ? "stale inside"
+          ? v.inside.stale_failing?.length
+            ? "stale failure inside"
+            : "stale inside"
           : "",
     ]
       .filter(Boolean)

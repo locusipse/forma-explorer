@@ -8,6 +8,7 @@ export function createModel() {
       g.ref ??= g.source;
       g.name = g.title;
       g.byId = new Map();
+      g.byName = new Map(g.nodes.map((n) => [n.name, n]));
       g.nodes.forEach((n, idx) => {
         if (!/^[a-zA-Z0-9_-]+$/.test(n.kind)) n.kind = "other";
         if (n.status && !/^[a-zA-Z _-]+$/.test(n.status)) n.status = "Unknown";
