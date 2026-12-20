@@ -1,3 +1,4 @@
+import { notes, queue, authorStyles } from "./authoring.js";
 import { reportPanel } from "./product-report.js";
 import { driftPanel } from "./drift.js";
 import { drawMachine, machineStyles } from "./machine-view.js";
@@ -71,6 +72,7 @@ export function mountApp(
     standalone,
     route,
     accent:
+      authorStyles +
       styles +
       analysisStyles +
       inspectorStyles +
@@ -81,7 +83,21 @@ export function mountApp(
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
-  const { load, detail, query } = backend(api, signal);
+  const diagnostics = document.createElement("section");
+  diagnostics.className = "diagnostics";
+  diagnostics.hidden = true;
+  root.append(diagnostics);
+  function refusal({ error, problems = [] }) {
+    diagnostics.hidden = false;
+    diagnostics.innerHTML = `<h2>Forma could not load this graph</h2><p>${esc(error)}</p>
+    ${problems.map((p) => `<p><b>${esc(p.file)} · ${esc(String(p.line))} · ${esc(p.code)}</b> ${esc(p.message)}</p>`).join("")}
+    <button class="border">Retry</button>`;
+    diagnostics.querySelector("button").onclick = () => {
+      clearTimeout(timer);
+      refresh();
+    };
+  }
+  const { get, load, detail, query } = backend(api, signal, refusal);
   let timer, updateChecks;
   const runs = new Map();
   const health = document.createElement("style");
@@ -348,6 +364,7 @@ export function mountApp(
           )
         : "") +
       row("view:Guide", "BookOpen", "Guide", "", active(s.view === "Guide")) +
+      row("queue", "CircleHelp", "Author queue", "", "") +
       label("Architecture") +
       tree +
       group("Features", g.features, "thread") +
@@ -906,7 +923,9 @@ export function mountApp(
       const projection = diagram(g, s.diagram);
       if (!projection.groups.length) {
         $("content").innerHTML =
-          '<div class="load-state">No declared data flows. Add contract inputs, outputs or explicit read or write access to a requirement.</div>';
+          s.diagram === "flow"
+            ? '<div class="load-state">No declared data flows. Add contract inputs, outputs or explicit read or write access to a requirement.</div>'
+            : '<div class="load-state">No matching nodes or relationships for this projection.</div>';
         return;
       }
       graph = lanes(
@@ -1083,6 +1102,7 @@ export function mountApp(
       ...(!isRecord(n) && n.kind !== "feature" ? ["Impact"] : []),
       ...(!isRecord(n) ? ["Contract"] : []),
       "Checks",
+      "Notes",
       ...(n.text ? ["Document"] : []),
       "JSON",
     ];
@@ -1124,6 +1144,7 @@ export function mountApp(
     }
 
     const b = workspace.inspect(n, tabs, s, kindIcon);
+    if (s.tab === "Notes") return notes(b, n.id, get);
     if (s.tab === "Impact") {
       b.innerHTML =
         "<p class=load-state role=status>Finding dependent features…</p>";
@@ -1485,6 +1506,7 @@ export function mountApp(
           field("Close", "Esc") +
           "</div>",
       );
+    if (a === "queue") return queue(g, dialog, modal, get);
     if (a === "search") return search();
     if (a === "left") {
       navHide = !navHide;
@@ -1677,6 +1699,7 @@ export function mountApp(
       }
       void discover();
       const result = await load(g);
+      diagnostics.hidden = true;
       if (signal.aborted) return;
       if (modal.open) {
         status("Paused");
@@ -1724,7 +1747,7 @@ export function mountApp(
       status("Live");
     } catch (error) {
       if (signal.aborted) return;
-      console.error(error);
+      if (!s && diagnostics.hidden) refusal({ error: error.message });
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
       if (!signal.aborted) timer = setTimeout(refresh, 2000);

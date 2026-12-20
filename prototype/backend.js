@@ -1,14 +1,19 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 
 // A graph hash identifies structure. Evaluations can change independently.
-export function backend(base, signal) {
-  async function get(path) {
+export function backend(base, signal, refusal) {
+  async function get(path, options) {
     const timeout = AbortSignal.timeout(10000);
     const response = await fetch(base + "api/" + path, {
+      ...options,
       cache: "no-store",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) throw Error("Forma " + response.status);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 409) refusal?.(body);
+      throw Error(body.error || "Forma " + response.status);
+    }
     return response.json();
   }
   let cache = new Map();
@@ -76,7 +81,7 @@ export function backend(base, signal) {
       ],
     };
   }
-  return { load, detail: (id) => query("node", id), query };
+  return { get, load, detail: (id) => query("node", id), query };
 }
 
 // Only the whole-project network needs ELK. Other views have local layouts.

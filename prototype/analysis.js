@@ -105,7 +105,10 @@ export function lanes(g, groups, width, requirements = g.edges) {
     y += Math.ceil(items.length / columns) * 106 + 48;
   }
   const edges = requirements.filter(
-    (e) => e.kind === "requires" && ids.has(e.from) && ids.has(e.to),
+    (e) =>
+      (e.kind === "requires" || requirements !== g.edges) &&
+      ids.has(e.from) &&
+      ids.has(e.to),
   );
   const result = routeRows(nodes, edges, { header: 34 });
   for (const band of bands) band.y = result.nodes[band.first].y - 34;

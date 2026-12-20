@@ -91,6 +91,6 @@ export function decode(g, base, url) {
       "JSON",
     ].includes(p.get("tab"))
   )
-    state.tab = p.get("tab") === "Notes" ? "Document" : p.get("tab");
+    state.tab = p.get("tab");
   return state;
 }

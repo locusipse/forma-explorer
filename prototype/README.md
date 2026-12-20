@@ -54,3 +54,7 @@ For each sequence, the Activity projection shows the authored flow and the State
 Use the Forma example generator in `examples/diagrams/lending.py` and serve the generated project with the matching Forma binary. Open `/prototype.html` for the new views. See the [Centurion comparison guide](observed-sequences.md) for execution evidence.
 
 To check an authored state machine, select its owner and a mapped Centurion run. The viewer distinguishes missing failure handlers and other unexpected transitions from structurally unreachable states. See the [comparison example](examples/conformance/README.md).
+
+## Authoring and diagnostics
+
+Open Author queue to list open questions and proposals oldest first. Filter by system and select a record to open its relationships. The Notes tab reads notes for the selected node and saves only when you choose Add note. Document continues to show the node's authored prose. The Product features and Decisions and proposals projections show feature ownership and record context. If Forma rejects the graph, correct the listed issues and retry or wait for the next refresh.

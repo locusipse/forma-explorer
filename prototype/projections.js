@@ -5,6 +5,16 @@ import { flows } from "./flows.js";
 export const diagrams = [
   { id: "scope", title: "Drill-down" },
   {
+    id: "product",
+    title: "Product features",
+    description: "Product features and the systems they touch",
+  },
+  {
+    id: "decisions",
+    title: "Decisions and proposals",
+    description: "Records, citations and the nodes they concern",
+  },
+  {
     id: "containers",
     title: "C4 · Containers",
     description:
@@ -48,6 +58,65 @@ export function choices(g) {
   ];
 }
 export function diagram(g, id) {
+  if (id === "decisions") {
+    const records =
+      g.records ??
+      g.nodes.filter((n) =>
+        ["decision", "proposal", "question"].includes(n.kind),
+      );
+    const context = new Set(
+      g.edges.filter((e) => e.kind === "about").map((e) => g.byId.get(e.to)),
+    );
+    const groups = [
+      ["Records", records],
+      ["Context", [...context].filter((n) => n && !records.includes(n))],
+    ].filter(([, v]) => v.length);
+    const owner = new Map(groups.flatMap(([, v]) => v.map((n) => [n.id, n])));
+    const edges = g.edges
+      .filter(
+        (e) =>
+          ["about", "supersedes", "cites"].includes(e.kind) &&
+          owner.has(e.from) &&
+          owner.has(e.to),
+      )
+      .map((e) => ({ ...e, terms: [e.kind] }));
+    return { groups, owner, edges };
+  }
+  if (id === "product") {
+    const features = g.features.filter((n) => n.audience === "product");
+    const owner = new Map(),
+      edges = [],
+      systems = new Set();
+    for (const f of features) {
+      owner.set(f.id, f);
+      const targets = new Set([f.system]);
+      for (const e of g.from.get(f.id) ?? [])
+        if (e.kind === "requires") {
+          const target = g.byId.get(e.to);
+          targets.add(target?.kind === "system" ? target.name : target?.system);
+        }
+      for (const name of targets) {
+        const system = g.byName.get(name);
+        if (system?.kind !== "system") continue;
+        systems.add(system);
+        owner.set(system.id, system);
+        edges.push({
+          from: f.id,
+          to: system.id,
+          kind: "touches",
+          terms: ["Touches"],
+        });
+      }
+    }
+    return {
+      groups: [
+        ["Product features", features],
+        ["Systems", [...systems]],
+      ].filter(([, v]) => v.length),
+      owner,
+      edges,
+    };
+  }
   if (id === "flow") return flows(g);
   const containers = id === "containers";
   if (id === "dependencies") return dependencyLayers(g);
