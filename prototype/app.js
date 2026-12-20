@@ -1,3 +1,4 @@
+import { driftPanel } from "./drift.js";
 import { drawMachine, machineStyles } from "./machine-view.js";
 import { comparison, comparisonStyles } from "./compare.js";
 import { compare } from "./observation.js";
@@ -391,7 +392,7 @@ export function mountApp(
     );
   }
   async function discover() {
-    const slot = $("runlist");
+    const slot = $("runlist") ?? $("report");
     if (!slot) return;
     if (!pendingIndex)
       pendingIndex = fetch(api + "centurion-runs.json", {
@@ -404,8 +405,17 @@ export function mountApp(
           pendingIndex = null;
         });
     const index = await pendingIndex;
-    if (signal.aborted || slot !== $("runlist")) return;
+    if (signal.aborted || slot !== ($("runlist") ?? $("report"))) return;
     const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
+    if (slot.id === "report") {
+      const html = driftPanel(g, index?.baseline);
+      if (slot.dataset.html !== html) {
+        slot.innerHTML =
+          html || '<p class="muted">No archived graph available.</p>';
+        slot.dataset.html = html;
+      }
+      return;
+    }
     if (!Array.isArray(index?.runs)) return;
     const baselineChanged =
       JSON.stringify(g.baseline) !== JSON.stringify(index.baseline);
@@ -771,6 +781,7 @@ export function mountApp(
       if (home) {
         $("content").className = "home";
         $("content").innerHTML = overview(g, s.notice, kindIcon);
+        if ($("report")) void discover();
       }
       const el = home ? $("intent") : $("content");
       try {
@@ -1332,6 +1343,10 @@ export function mountApp(
     const idx = Number(v);
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
+    if (a === "report") {
+      b.outerHTML = '<div id="report">Loading comparison…</div>';
+      return discover();
+    }
     if (a === "links" && graph?.projection)
       return dialog(
         s.diagram === "flow" ? "Declared data flows" : "Diagram links",

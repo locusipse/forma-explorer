@@ -162,3 +162,5 @@ node discover-centurion.mjs mapping.json site --baseline private-dir/centurion-b
 ```
 
 Each cohort replays against its own authored graph. The owner ID, branch path and workflow name must match. The model panel compares reachable edges by source ID, event, literal guard and destination ID. Added and removed describe changes to that reachable set. Gained and lost describe exercise of shared edges. The separate workflow revision panel holds the model fixed.
+
+The overview compares the archived and current architecture by node ID. It reports added, removed, renamed and reparented nodes, changed authored diagrams, and link changes including requirement terms. Select a surviving node to investigate. Evaluation freshness and health are separate from structural drift.

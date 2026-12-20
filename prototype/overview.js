@@ -9,7 +9,7 @@ export const styles = `
 .home h2{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:15px}
 .home h2 span{font-size:12px;color:var(--dim);margin-left:auto}
 .home h2 svg{color:var(--accent)}
-.home .row{text-align:left;width:100%}
+.home .drift .textlink{display:block;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere;padding:8px 0}.home .row{text-align:left;width:100%}
 .home .row small{white-space:normal}
 .home .muted,.load-state{padding:12px;color:var(--dim);line-height:1.5}
 .home .notice{padding:12px;border-radius:8px;background:#fff4da;color:#744800}
@@ -59,6 +59,9 @@ export function overview(g, notice, kindIcon) {
     btn("view:Guide", "Read guide", "BookOpen", "border") +
     "</div>" +
     (!g.nodes.length ? "<p>No architecture nodes yet.</p>" : "") +
+    (g.nodes.some((n) => n.diagrams?.stateMachine)
+      ? '<div id="report"></div>'
+      : btn("report", "Compare architecture", "Activity", "border")) +
     "<div class=home-grid>" +
     section(
       "Architecture",
