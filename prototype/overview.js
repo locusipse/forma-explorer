@@ -9,7 +9,12 @@ export const styles = `
 .home h2{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:15px}
 .home h2 span{font-size:12px;color:var(--dim);margin-left:auto}
 .home h2 svg{color:var(--accent)}
-.home .drift .textlink{display:block;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere;padding:8px 0}.home .row{text-align:left;width:100%}
+#report{display:grid;gap:16px}
+.conformance article{border:1px solid var(--line);border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.conformance small{color:var(--dim)}
+.conformance .stat{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.conformance summary{cursor:pointer;margin-top:12px;color:var(--accent)}
+.conformance .textlink,.home .drift .textlink{display:block;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere;padding:8px 0}.home .row{text-align:left;width:100%}
 .home .row small{white-space:normal}
 .home .muted,.load-state{padding:12px;color:var(--dim);line-height:1.5}
 .home .notice{padding:12px;border-radius:8px;background:#fff4da;color:#744800}

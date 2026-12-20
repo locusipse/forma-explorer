@@ -1,3 +1,4 @@
+import { reportPanel } from "./product-report.js";
 import { driftPanel } from "./drift.js";
 import { drawMachine, machineStyles } from "./machine-view.js";
 import { comparison, comparisonStyles } from "./compare.js";
@@ -408,10 +409,21 @@ export function mountApp(
     if (signal.aborted || slot !== ($("runlist") ?? $("report"))) return;
     const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
     if (slot.id === "report") {
-      const html = driftPanel(g, index?.baseline);
+      const html =
+        reportPanel(g, [
+          ...runs.values(),
+          ...(Array.isArray(index?.runs) ? index.runs : []),
+        ]) + driftPanel(g, index?.baseline);
       if (slot.dataset.html !== html) {
+        const opened = new Set(
+          [...slot.querySelectorAll("details[open]")].map(
+            (d) => d.dataset.group,
+          ),
+        );
         slot.innerHTML =
           html || '<p class="muted">No archived graph available.</p>';
+        for (const d of slot.querySelectorAll("details"))
+          d.open = opened.has(d.dataset.group);
         slot.dataset.html = html;
       }
       return;
@@ -1343,6 +1355,20 @@ export function mountApp(
     const idx = Number(v);
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
+    if (a === "audit")
+      return go(
+        {
+          ...s,
+          view: "Map",
+          diagram: "states",
+          sheet: g.nodes[idx].id,
+          run: b.dataset.root,
+          sel: -1,
+          focus: -1,
+          tab: "Details",
+        },
+        true,
+      );
     if (a === "report") {
       b.outerHTML = '<div id="report">Loading comparison…</div>';
       return discover();

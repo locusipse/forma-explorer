@@ -407,3 +407,24 @@ test("coverage deltas use declared edge identity even after sorting and ignore e
   );
   assert.equal(coverageDelta(catalog, { ...pricing, runs: 0 }), null);
 });
+
+import { productReport } from "../product-report.js";
+test("product reporting splits revisions, deduplicates and counts incompatible evidence separately", () => {
+  const { graph, node, data } = sample();
+  const g = {
+    ref: graph.product.id,
+    revision: graph.hash,
+    byId: new Map([[node.id, { ...node, diagrams: graph.diagrams[node.id] }]]),
+  };
+  const other = structuredClone(data);
+  other.run.id = "next";
+  other.run.workflow.version = other.mapping.workflow.version = 2;
+  const stale = structuredClone(data);
+  stale.run.id = "stale";
+  stale.mapping.graph = "old";
+  const report = productReport(g, [data, data, other, stale]);
+  assert.equal(report.rows.length, 2);
+  assert.equal(report.excluded, 1);
+  assert.equal(report.rows[0].stats[0].runs, 1);
+  assert.ok(report.rows[0].runs[0].issues > 0);
+});
