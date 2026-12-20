@@ -1,0 +1,42 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "reserve",
+  "workflow": {
+    "name": "rollback-order",
+    "version": 1,
+    "source_sha256": "6ebfd593c6b7c4f6ef05dcebe45218110245821f4258651ef862df32f4e6cda5"
+  },
+  "bindings": [
+    {
+      "type": "activity",
+      "key": "order",
+      "call": "order"
+    },
+    {
+      "type": "group",
+      "key": "holds",
+      "call": "holds",
+      "bindings": [
+        {
+          "type": "activity",
+          "key": "reserve",
+          "call": "catalog",
+          "item": "catalog"
+        },
+        {
+          "type": "activity",
+          "key": "reserve",
+          "call": "pricing",
+          "item": "pricing"
+        }
+      ]
+    },
+    {
+      "type": "activity",
+      "key": "commit",
+      "call": "commit"
+    }
+  ],
+  "graph": "46c2938dd4d58bb76b78085994f3a7a1274e848b61210b7e8b0bee4946e60ad4"
+}

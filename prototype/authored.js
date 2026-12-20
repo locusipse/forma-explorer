@@ -66,11 +66,16 @@ function participant(node) {
     "</button>"
   );
 }
-function retryLabel(m) {
+function callPolicy(m) {
   const r = m.retry;
-  return r
-    ? `<small class="retry-policy">Up to ${esc(String(r.maxAttempts))} attempts${r.recovery ? " · On exhaustion → " + esc(r.recovery) : ""}</small>`
-    : "";
+  return (
+    (m.compensate
+      ? `<small class="undo-policy">On rollback → ${esc(m.compensate)}</small>`
+      : "") +
+    (r
+      ? `<small class="retry-policy">Up to ${esc(String(r.maxAttempts))} attempts${r.recovery ? " · On exhaustion → " + esc(r.recovery) : ""}</small>`
+      : "")
+  );
 }
 export function orderedView(g, messages) {
   let step = 0;
@@ -97,7 +102,7 @@ export function orderedView(g, messages) {
         return `<li><strong>${step} · ${esc(m.label || m.id)}</strong>${group}</li>`;
       }
       const reply = messages[i + 1];
-      return `<li><strong>${step} · ${esc(m.label || m.id)}</strong><div class="step-call">${participant(g.byId.get(m.from))}<span>→ ${esc(m.operation)} →</span>${participant(g.byId.get(m.to))}</div>${retryLabel(m)}<small>↩ ${esc(reply.label || reply.id)}</small></li>`;
+      return `<li><strong>${step} · ${esc(m.label || m.id)}</strong><div class="step-call">${participant(g.byId.get(m.from))}<span>→ ${esc(m.operation)} →</span>${participant(g.byId.get(m.to))}</div>${callPolicy(m)}<small>↩ ${esc(reply.label || reply.id)}</small></li>`;
     })
     .join("");
   return `<ol class="ordered-flow">${rows}</ol>`;
@@ -111,7 +116,7 @@ function innerGroup(g, call) {
       const recipient = g.byId.get(m.to),
         reply = children[i + 1];
       return `<div class="fan-branch"><button data-act="participant:${recipient.idx}"><b>${esc(recipient.name)}</b><span>→ ${esc(m.operation)}${m.label ? " · " + esc(m.label) : ""}</span></button>
- ${retryLabel(m)}${m.fanOut ? innerGroup(g, m) : m.sequence ? orderedView(g, m.sequence.messages) : ""}
+ ${callPolicy(m)}${m.fanOut ? innerGroup(g, m) : m.sequence ? orderedView(g, m.sequence.messages) : ""}
  <button class="fan-return" data-act="participant:${owner.idx}">↩ ${esc(reply.label || reply.id)}</button></div>`;
     })
     .join("");
@@ -190,7 +195,7 @@ export function sequence(g, scenario, actors) {
         "</b> " +
         esc(caption) +
         "</span></button></div>" +
-        retryLabel(m) +
+        callPolicy(m) +
         (m.fanOut
           ? innerGroup(g, m)
           : m.sequence

@@ -6,6 +6,40 @@ const seconds = (ms) =>
   Number.isFinite(ms)
     ? (ms / 1000).toFixed(3).replace(/\.000$/, "") + " s"
     : "unknown duration";
+function rollbackView(r) {
+  if (!r) return "";
+  const reason = r.trigger
+    ? (r.trigger.type === "children.resolved"
+        ? r.trigger.succeeded + " of " + r.trigger.count + " branches succeeded"
+        : "Activity failed") +
+      " · " +
+      esc(r.trigger.key) +
+      " · #" +
+      r.trigger.seq
+    : "";
+  const steps = r.plan
+    .map((s, i) => {
+      const state = s.end
+        ? s.ok
+          ? "Undone"
+          : "Failed"
+        : r.live
+          ? s.start
+            ? "Running"
+            : "Waiting"
+          : s.start
+            ? "Interrupted"
+            : "Missing";
+      const events = s.start
+        ? "#" + s.start.seq + (s.end ? " → #" + s.end.seq : "")
+        : "";
+      return `<li><b>${i + 1} · ${esc(s.operation)}</b><span>${esc(s.path)}</span><small>${events}</small><strong class="${s.ok ? "matched" : s.end || !r.live ? "failed" : "progress"}">${state}</strong></li>`;
+    })
+    .join("");
+  return `<section class="rollback"><header><b>${esc(r.status)}</b><span>${r.done} / ${r.plan.length} undone</span></header>
+ <div>${reason}</div>${r.issues.map((i) => `<p class="review">${esc(i)}</p>`).join("")}
+ ${steps ? `<ol>${steps}</ol><small>Expected cleanup order · Reverse registration, successful work only</small>` : ""}</section>`;
+}
 export function comparison(g, sheet, data) {
   const result = compare(g, sheet, data);
   if (result.steps) return mixed(g, sheet, data, result);
@@ -100,6 +134,7 @@ export function comparison(g, sheet, data) {
     " / " +
     messages.length +
     " messages matched</strong></div>" +
+    rollbackView(result.rollback) +
     (active(run)
       ? '<p class="progress">In progress · ' +
         esc(run.status.replaceAll("_", " ")) +
@@ -150,6 +185,13 @@ export const comparisonStyles = `
 .trace-comparison{container-type:inline-size;padding:20px clamp(12px,2vw,28px);color:#253750}
 .trace-summary,.trace-pair{display:flex;gap:14px}
 .trace-summary{justify-content:space-between;align-items:center;flex-wrap:wrap;color:var(--dim);font-size:13px;margin-bottom:18px}
+.undo-policy{display:block;color:#765024;margin-top:6px;overflow-wrap:anywhere}
+.rollback{border:1px solid #ded9f4;border-radius:12px;padding:14px;background:#f8f7ff;margin:12px 0;color:#4d5374;font-size:13px;overflow-wrap:anywhere}
+.rollback header{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap;color:#473c86;margin-bottom:6px;font-size:14px}
+.rollback ol{padding:0;display:grid;gap:6px;margin:10px 0}
+.rollback li{display:grid;align-items:center;grid-template-columns:minmax(80px,1fr) 2fr 1fr auto;gap:8px;background:white;border-radius:8px;padding:8px 12px}
+.rollback small{color:var(--dim)}
+@media(max-width:720px){.rollback li{grid-template-columns:1fr auto}.rollback li span{grid-row:2;grid-column:1/-1}.rollback li small{grid-row:3}.rollback li strong{grid-row:1;grid-column:2}}
 .trace-summary h2{margin:0 0 5px;color:#233553;font-size:19px}
 .trace-comparison .matched,.trace-comparison .review{padding:7px 11px;border-radius:8px;color:#136658;background:#dff5ec;font-size:13px}
 .trace-comparison .review{background:#fff1d8;color:#89490a}
@@ -285,7 +327,7 @@ function fork(
   g,
   sheet,
   { run, events, children = [], asOf },
-  { branches, matched, joined, ok },
+  { branches, matched, joined, ok, rollback },
 ) {
   const origin = Date.parse(events[0].at);
   const running = active(run);
@@ -365,7 +407,7 @@ function fork(
       : joined
         ? "Joined"
         : "Review fork and join";
-  return `<div class="trace-comparison fork" data-status="${esc(run.status)}"><div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · v${run.workflow.version} · ${esc(run.status.replaceAll("_", " "))} · ${seconds(duration)}${running && asOf ? " · As of " + esc(new Date(asOf).toLocaleTimeString()) : ""}</div><strong class="${tone(run, ok)}">${matched} / ${branches.length} branches matched</strong></div>
+  return `<div class="trace-comparison fork" data-status="${esc(run.status)}"><div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · v${run.workflow.version} · ${esc(run.status.replaceAll("_", " "))} · ${seconds(duration)}${running && asOf ? " · As of " + esc(new Date(asOf).toLocaleTimeString()) : ""}</div><strong class="${tone(run, ok)}">${matched} / ${branches.length} branches matched</strong></div>${rollbackView(rollback)}
  <div class="tracks"><strong>Parallel branches · ${esc(state)} · ${count} ${count === 1 ? "retry" : "retries"}</strong>${tracks}
  <div class="trace-note">Shared time scale · Groups span child runs. Commands start at scheduling.${running ? " Stripes indicate outstanding work." : ""}${count ? " Amber marks a scheduled retry." : ""}</div></div>
  ${rows}<p class="trace-note">Event numbers are local to each run. Attempt start times are unavailable.</p>
@@ -460,7 +502,7 @@ function mixed(g, sheet, { run, events, children = [], asOf }, result) {
     Date.parse(asOf ?? events.at(-1).at) - Date.parse(events[0].at);
   return `<div class="trace-comparison fork mixed" data-status="${esc(run.status)}">
  <div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · ${esc(state)} · ${seconds(elapsed)}${asOf ? " · As of " + esc(new Date(asOf).toLocaleTimeString()) : ""}</div>
- <strong class="${tone(run, result.ok)}">${result.matched} / ${result.steps.length} steps matched</strong></div>
+ <strong class="${tone(run, result.ok)}">${result.matched} / ${result.steps.length} steps matched</strong></div>${rollbackView(result.rollback)}
  ${result.extra ? '<p class="review">Unmapped commands or children</p>' : ""}<div class="trace-pair" style="--steps:${result.steps.length};--rows:${result.steps.length + 1}"><section class="trace-column"><h3>Authored · Forma</h3>${orderedView(g, sheet.value.messages)}</section>
  <section class="trace-column"><h3>Observed · Centurion</h3>${observedSteps({ ...result, extra: false })}</section></div>
  <p class="trace-note">Steps run in order. Event numbers belong to the enclosing run. Branches and iterations are identified by command keys.</p>

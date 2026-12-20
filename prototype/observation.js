@@ -1,3 +1,4 @@
+import { compensable, rollback } from "./rollback.js";
 function eventsOf(history) {
   return history.map((e) => ({
     seq: e.sequence,
@@ -5,6 +6,9 @@ function eventsOf(history) {
     type: e.type,
     at: e.at,
     key: e.command_key ?? undefined,
+    ...(e.type === "activity.completed" && e.payload?.result?.passed === false
+      ? { passed: false }
+      : {}),
     activity: e.activity_id ?? undefined,
     attempt: e.payload?.attempt_id ?? undefined,
     retryAt:
@@ -150,6 +154,7 @@ function checkHistory(run, events) {
         (!Number.isSafeInteger(e.durationMs) || e.durationMs < 0)) ||
       (e?.retryAt !== undefined &&
         (!text(e.retryAt) || !Number.isFinite(Date.parse(e.retryAt)))) ||
+      (e?.passed !== undefined && e.passed !== false) ||
       e?.seq !== i + 1 ||
       !text(e.id) ||
       seen.has(e.id) ||
@@ -177,12 +182,23 @@ export function compare(g, sheet, data) {
   if (sheet.node.id !== m.feature || sheet.value.id !== m.scenario)
     throw Error("This observation belongs to another scenario.");
   const messages = sheet.value.messages;
-  if (
+  const enabled = compensable(messages);
+  const cleanup = enabled
+    ? events.filter((e) => e.key?.startsWith("rollback/"))
+    : [];
+  const forward = cleanup.length
+    ? events.filter((e) => !e.key?.startsWith("rollback/"))
+    : events;
+  const result =
     sheet.value.parallel ||
     messages.some((m) => ["parallel", "alt", "loop"].includes(m.kind))
-  )
-    return structured(data, sheet.value);
-  return linear(run, events, messages, m.bindings);
+      ? structured({ ...data, events: forward }, sheet.value)
+      : linear(run, forward, messages, m.bindings);
+  if (enabled) {
+    result.rollback = rollback(result, forward, cleanup, run, active(run));
+    if (cleanup.length) result.ok = false;
+  }
+  return result;
 }
 // A recovery completes the original exchange, but keeps its own event and
 // activity identity in the evidence. Never infer attempts from elapsed time.
@@ -226,6 +242,13 @@ function retryTrace(run, events, b) {
       if (isBackup || primary.length >= maxAttempts)
         return { ...trace, status: "Retry limit exceeded" };
     } else if (e.type === "activity.completed") {
+      if (e.passed === false)
+        return {
+          ...trace,
+          status: isBackup ? "Recovery failed" : "Check failed",
+          start,
+          fallback,
+        };
       trace.reply = e;
       trace.status = isBackup
         ? "Recovered"
@@ -356,6 +379,7 @@ function linear(run, events, messages, rules) {
       retries.push(e);
     } else if (
       start &&
+      e.passed !== false &&
       (!b.policy || b.policy.reply === e) &&
       action === (family === "timer" ? "fired" : "completed") &&
       (family !== "activity" ||
@@ -495,7 +519,7 @@ function structured(
       (e) => !incidental.has(e.type),
     );
     const [start, end] = other;
-    const joined =
+    const settled =
       other.length === 2 &&
       start.type === "children.requested" &&
       end.type === "children.resolved" &&
@@ -503,14 +527,17 @@ function structured(
       end.key === key &&
       Number.isInteger(start.concurrency) &&
       start.concurrency > 1 &&
-      [start.count, end.count, end.succeeded, childCount].every(
-        (n) => n === branches.length,
-      );
+      end.succeeded ===
+        branches.filter((b) => b.child?.status === "completed").length &&
+      branches.every((b) => b.child && !active(b.child)) &&
+      [start.count, end.count, childCount].every((n) => n === branches.length);
+    const joined = settled && end.succeeded === branches.length;
     const matched = branches.filter((b) => b.ok).length;
     return {
       branches,
       matched,
       joined,
+      settled,
       ok:
         joined &&
         (scope !== undefined || parent?.status === "completed") &&

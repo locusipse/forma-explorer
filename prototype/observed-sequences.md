@@ -83,3 +83,13 @@ Deduplicate on run ID and sequence. Mark gaps and incomplete histories. Group re
 The [recovery workflow](examples/recovery/README.md) exercises repeated pricing checks and direct approvals. Bind a retriable call with `{"call":"approve","type":"activity","key":"approve","recoveryKey":"approve-backup"}`. Omit `recoveryKey` when the authored retry has no recovery operation. Use a distinct command key in the same scope. In the second iteration these keys resolve under `lines/2/route/direct/`. A parallel child uses its own run and local keys.
 
 A retry keeps the primary activity ID. Each recorded attempt has a distinct attempt ID. Recovery requires a final failure at the declared limit followed by a separate activity with one attempt. Its completion supplies the original reply. An early fallback, a failed backup or cancellation cannot satisfy the exchange. Retry delays use the event timestamp and scheduled target. The comparison checks observed execution, so a first-attempt success cannot establish the configured maximum or prove that a fallback would run.
+
+## Compensation after failure
+
+On an authored leaf call, set `"compensate": "release"` to identify its undo operation. The [rollback example](examples/rollback/README.md) demonstrates a failed join, a later commit failure and a failure during cleanup.
+
+For a compensable scenario, reserve the root command prefix `rollback/`. Schedule each undo as one root activity using `rollback/<forward path>/<operation>`. The forward path includes selected case and iteration keys. When entering a child, prepend the group key and item to its local command path. For example, the catalog reservation uses `rollback/holds/catalog/reserve/release`.
+
+Register completed exchanges once, using the original command path even after a successful fallback. Within each group, register siblings in authored order once the group settles. Undo in reverse order. The parent can undo a completed step inside a failed multi-step child. A failed single-call sibling contributes no reservation.
+
+Explorer displays the forward result independently of cleanup. It checks the last forward failure or unsuccessful join, cleanup order, distinct activity and attempt IDs, and paired outcomes. An explicit negative check result is retained as a boolean without copying input or output bodies. A completed rollback leaves the workflow failed. Cleanup retries, child-owned cleanup and rollback without an observable failure trigger need separate evidence and are outside this convention.

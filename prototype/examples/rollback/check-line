@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case "$2" in *[!a-zA-Z0-9-]*|'') exit 2 ;; esac
+case "$3" in order|catalog|pricing|commit) ;; *) exit 2 ;; esac
+dir="held-$2-$3"
+case "$1" in
+  reserve) /bin/mkdir "$dir" ;;
+  release) /bin/sleep 0.5; /bin/rmdir "$dir" ;;
+  timeout) /bin/sleep 3 ;;
+  commit) /bin/sleep 0.1 ;;
+  *) exit 2 ;;
+esac

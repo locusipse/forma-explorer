@@ -1,0 +1,20 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+  "kind": "outside",
+  "name": "orders",
+  "intent": "Persist order state.",
+  "files": [],
+  "parent": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "exposes": [
+    {
+      "names": [
+        "reserve",
+        "release",
+        "commit"
+      ],
+      "promise": "Confirm the requested reservation change."
+    }
+  ]
+}
