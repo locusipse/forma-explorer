@@ -211,3 +211,44 @@ test("fallback belongs to its selected route and parallel child, even when keys 
     "lines/1/route/direct/backup";
   assert.equal(result().ok, false);
 });
+
+test("activity and state projections preserve the run across child streams and navigation", async (t) => {
+  const { data, graph } = combined(true);
+  const { q, mount, until, w } = viewer(
+    t,
+    graph,
+    "#ref=" + graph.product.id + "&view=Map&diagram=activity&run=parent",
+  );
+  const fetch = w.fetch;
+  w.fetch = async (url) =>
+    url.endsWith("centurion-runs.json")
+      ? { ok: true, json: async () => ({ runs: [data] }) }
+      : fetch(url);
+  t.after(mount());
+  await until(() => q(".activity-path"));
+  assert.equal(q(".flow-loop").querySelectorAll("details").length, 3);
+  assert.equal(q(".activity-path").querySelectorAll(".flow-fork").length, 2);
+  assert.match(q(".flow-loop summary").textContent, /Retry succeeded/);
+  assert.match(q(".activity-path").textContent, /Recovered/);
+  q('[data-child="pricing3"]').click();
+  assert.equal(q(".trace-events[open]").dataset.run, "pricing3");
+  const change = (sel, value) => {
+    const el = q(sel);
+    el.value = value;
+    el.dispatchEvent(new w.Event("change"));
+  };
+  change("#diagram select", "states");
+  await until(() => q(".state-stage .routed"));
+  assert.match(w.location.hash, /run=parent/);
+  assert.match(q(".state-stage").textContent, /Running fallback/);
+  change(".state-picker", "pricing1");
+  await until(() => q(".routed"));
+  assert.match(q(".state-stage").textContent, /Retry pending/);
+  assert.doesNotMatch(q(".state-stage").textContent, /Running fallback/);
+  change(".state-picker", "pricing3");
+  await until(() => q(".routed"));
+  assert.match(q(".state-stage").textContent, /Running fallback/);
+  change("#diagram select", "sequence");
+  await until(() => q(".mixed"));
+  assert.match(w.location.hash, /run=parent/);
+});

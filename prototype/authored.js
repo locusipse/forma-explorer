@@ -14,12 +14,12 @@ export const authored = [
   {
     id: "states",
     title: "UML · State machine",
-    description: "Authored states and event transitions",
+    description: "State transitions and observed execution paths",
   },
   {
     id: "activity",
     title: "UML · Activity",
-    description: "Authored steps and guarded paths",
+    description: "Decisions, parallel flows and recovery",
   },
   {
     id: "deployment",
@@ -55,6 +55,14 @@ export function sheets(g, id) {
         list.push({ node, value, id: node.id, title: node.name });
     }
   }
+  if (["states", "activity"].includes(id)) {
+    for (const sheet of sheets(g, "sequence"))
+      list.push({
+        ...sheet,
+        derived: true,
+        title: "Scenario · " + sheet.title,
+      });
+  }
   return list;
 }
 function participant(node) {
@@ -66,7 +74,7 @@ function participant(node) {
     "</button>"
   );
 }
-function callPolicy(m) {
+export function callPolicy(m) {
   const r = m.retry;
   return (
     (m.compensate
@@ -215,7 +223,7 @@ export function sequence(g, scenario, actors) {
     '</div></div><p class="diagram-key">Filled arrows show calls. Dashed arrows show replies. Solid open arrows show signals. Select a message to inspect its recipient.</p>'
   );
 }
-function behavior(b) {
+export function behavior(b) {
   const byId = new Map(b.steps.map((v, i) => [v.id, i]));
   return (
     '<div class="steps">' +
@@ -314,6 +322,48 @@ export function renderSheet(g, id, sheet) {
   );
 }
 export const sheetStyles = `
+
+.execution .trace-events{margin-top:12px}
+.execution .state-picker{max-width:100%;padding:7px;border:1px solid var(--line);border-radius:7px;background:white;color:inherit}
+.state-pane{min-width:0}
+.state-tools{display:flex;align-items:center;gap:5px;margin-bottom:8px;font-size:12px;flex-wrap:wrap}
+.state-tools output{width:40px;text-align:center}
+.state-tools button{color:var(--accent);background:white;border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+.state-tools button:hover{background:var(--tint)}
+.state-stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(228px,29%);gap:15px;margin:16px auto}
+.state-board,.state-stage aside{min-width:0;overflow:auto;max-height:70vh;background:white;border:1px solid var(--line);border-radius:12px;padding:12px}
+.state-board{background:radial-gradient(#dce2ec 0.8px,transparent 1px) 0 0/16px 16px,#f7f9fc}
+.state-stage aside button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:10px;color:#304865;border-bottom:1px solid #eaeef6}
+.state-stage aside button:hover{background:var(--tint)}
+.state-stage aside small{display:block;color:var(--dim);margin-top:4px;line-height:1.45}
+.steps.routed .current{border:2px solid #6459cd;background:#efedff}
+.steps.routed .action{border-radius:30px}
+.steps.routed :is(.decision,.merge){background:#fff7df;border-color:#debf6c;color:#785317}
+.steps.routed :is(.fork,.join){border-width:6px 0;border-color:#334863;border-radius:3px}
+.steps.routed .final{border:4px double #475674}
+.activity-path{max-width:880px;margin:0 auto;text-align:center;font-size:13px;line-height:1.5}
+.activity-path>.rollback{text-align:left}
+.flow-stack{display:grid;justify-items:center;gap:26px;padding:26px 0;min-width:0}
+.flow-stack>*{position:relative;min-width:0;width:100%}
+.flow-stack>*:before{content:"↓";position:absolute;top:-25px;left:50%;color:#7162c5;font-size:16px}
+.flow-action{display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;max-width:365px;margin:auto;background:white;border:1px solid #c8d1e3;border-radius:28px;padding:10px 14px;box-shadow:0 2px 6px #132c5009}
+.flow-link{color:var(--accent);font-size:12px;white-space:normal;overflow-wrap:anywhere;max-width:100%;padding:5px}
+.flow-link:hover{text-decoration:underline}
+.flow-lanes,.flow-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;padding:12px 0;margin:6px 0}
+.flow-lanes{border-block:5px solid #324864}
+.flow-lane{min-width:0;padding:6px}
+.flow-loop,.flow-choice{padding:12px;border:1px solid #d7d5f1;background:#f2f1fc;border-radius:12px}
+.flow-loop details,.flow-options>div{padding:10px;background:white;border-radius:9px;min-width:0;margin-top:8px}
+.flow-loop .iteration-outcomes:not(:empty){justify-content:center;margin:6px 0}.flow-loop summary{cursor:pointer;color:#504699}
+.flow-choice{color:#674f24;background:#fff8e6;border-color:#e6d3a7}
+.flow-options>div{color:#304865}
+.flow-options .bypassed{color:var(--dim);align-self:start;background:transparent}
+.flow-options small{display:block}
+.flow-badge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:10px}
+.flow-badge.good{color:#196454;background:#e0f5ed}
+.flow-badge.bad{color:#a63946;background:#ffe7ec}
+.flow-badge.idle{color:#605a7d;background:#efedf9}
+@container(max-width:700px){.state-stage{grid-template-columns:1fr}.state-stage aside{max-height:240px}.state-board{max-height:55vh}.flow-choice,.flow-loop,.flow-loop details,.flow-options>div{padding:6px}.flow-action{padding:8px}}
 #content.authored{background:#f7f9fc;overflow:auto}
 .sheet{padding:clamp(12px,3vw,32px);max-width:1250px;margin:auto;color:#253750;overflow-wrap:anywhere}
 .sheet-title{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:24px}

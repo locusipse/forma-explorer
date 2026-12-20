@@ -37,7 +37,13 @@ function setup(t, bad = false) {
   g.diagrams = {
     [feature]: {
       sequences: [scenario("yes"), scenario("no")],
-      activity: behavior,
+      activity: {
+        ...behavior,
+        steps: behavior.steps.map((step, i) => ({
+          ...step,
+          kind: i ? "final" : "action",
+        })),
+      },
     },
     [service]: {
       stateMachine: behavior,
@@ -92,6 +98,8 @@ test("state and activity paths, deployment artifacts and class associations use 
   for (const id of ["states", "activity"]) {
     change(id);
     await until(() => q(".routed"));
+    assert.ok(q(id === "activity" ? ".uml-step.action" : ".uml-step.state"));
+    if (id === "activity") assert.ok(q(".uml-step.final"));
     assert.match(q(".transition").textContent, /lend \[free\]/);
     q(".transition").click();
     assert.match(q(".uml-step:focus").textContent, /Closed/);

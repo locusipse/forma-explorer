@@ -1,5 +1,6 @@
 import { comparison, comparisonStyles } from "./compare.js";
 import { compare } from "./observation.js";
+import { drawExecution } from "./execution.js";
 import { drawBehavior } from "./behavior.js";
 import { authored, sheets, sheetStyles, renderSheet } from "./authored.js";
 import { loadContracts } from "./flows.js";
@@ -137,7 +138,13 @@ export function mountApp(
     if (next.view === "Map" && g.nodes[next.focus])
       openGroups.add(g.nodes[next.focus].id);
     const old = s;
-    if (next.view !== "Map" || next.diagram !== "sequence") delete next.run;
+    if (
+      next.view !== "Map" ||
+      !["sequence", "states", "activity"].includes(next.diagram) ||
+      !next.sheet?.includes("/") ||
+      (old && old.sheet !== next.sheet && old.run === next.run && !restore)
+    )
+      delete next.run;
     const redraw =
       reset ||
       !old ||
@@ -348,6 +355,10 @@ export function mountApp(
     )
       item.scrollIntoView({ block: "nearest" });
   }
+  function renderRun(sheet, data) {
+    if (sheet.derived) drawExecution($("content"), g, s.diagram, sheet, data);
+    else $("content").innerHTML = comparison(g, sheet, data);
+  }
   let pendingIndex;
   const discovered = new Map();
   async function discover() {
@@ -381,22 +392,27 @@ export function mountApp(
     if (
       latest &&
       !runs.has(s.run) &&
-      JSON.stringify(prior) !== JSON.stringify(latest)
+      JSON.stringify(prior) !== JSON.stringify(latest) &&
+      (!sheet.derived ||
+        !prior ||
+        prior.run.last !== latest.run.last ||
+        JSON.stringify(prior.children) !== JSON.stringify(latest.children) ||
+        prior.run.status !== latest.run.status)
     ) {
       const content = $("content");
       const scroll = content.scrollTop;
       const opened = new Map(
-        [...content.querySelectorAll("details[open]")].map((el) => [
+        [...content.querySelectorAll("details[data-run]")].map((el) => [
           el.dataset.run,
-          el.scrollLeft,
+          el.open ? el.scrollLeft : null,
         ]),
       );
       const focus = root.activeElement?.closest("details")?.dataset.run;
-      content.innerHTML = comparison(g, sheet, latest);
+      renderRun(sheet, latest);
       for (const el of content.querySelectorAll("details")) {
         if (opened.has(el.dataset.run)) {
-          el.open = true;
-          el.scrollLeft = opened.get(el.dataset.run);
+          el.open = opened.get(el.dataset.run) !== null;
+          if (el.open) el.scrollLeft = opened.get(el.dataset.run);
         }
         if (focus && focus === el.dataset.run)
           el.querySelector("summary").focus({ preventScroll: true });
@@ -464,7 +480,11 @@ export function mountApp(
       s.view === "Map"
         ? current
           ? s.run
-            ? "Authored scenario compared with recorded Centurion events"
+            ? s.diagram === "states"
+              ? "Observed transitions for one Centurion event stream"
+              : s.diagram === "activity"
+                ? "Sequence actions and recorded Centurion outcomes"
+                : "Authored scenario compared with recorded Centurion events"
             : current.description
           : "Architecture · " +
             g.tree.children(g.nodes[s.focus]?.id).length +
@@ -522,7 +542,13 @@ export function mountApp(
             focus: -1,
           };
           const options = sheets(g, id);
-          next.sheet = (options.find((v) => v.node === n) || options[0])?.id;
+          next.sheet = (
+            (s.run && options.find((v) => v.id === s.sheet)) ||
+            options.find((v) => v.node === n && !v.derived) ||
+            options.find((v) => !v.derived) ||
+            options.find((v) => v.id === s.sheet) ||
+            options[0]
+          )?.id;
           if (id === "scope" && n) {
             if (n.kind === "feature") return trace(n.idx);
             next.focus = g.tree.children(n.id).length ? n.idx : n.parentIdx;
@@ -534,7 +560,7 @@ export function mountApp(
         const list = sheets(g, s.diagram);
         $("diagram").append(
           choice(
-            s.diagram === "sequence" ? "Scenario" : "Owner",
+            s.sheet.includes("/") ? "Scenario" : "Owner",
             list,
             s.sheet,
             (sheet) =>
@@ -545,7 +571,11 @@ export function mountApp(
           ),
         );
       }
-      if (current && s.diagram === "sequence") {
+      if (
+        current &&
+        (s.diagram === "sequence" ||
+          sheets(g, s.diagram).some((v) => v.id === s.sheet && v.derived))
+      ) {
         $("diagram").insertAdjacentHTML(
           "beforeend",
           '<span id="runlist" style="display:contents"></span>' +
@@ -743,7 +773,7 @@ export function mountApp(
               if (data?.run?.id !== key)
                 throw Error("The observation file belongs to another run.");
             }
-            $("content").innerHTML = comparison(g, sheet, data);
+            renderRun(sheet, data);
             if (!discovered.has(key)) runs.set(key, data);
           } catch (e) {
             if (id === drawId && !signal.aborted)
@@ -752,10 +782,12 @@ export function mountApp(
           }
           return;
         }
+        if (sheet.derived)
+          return drawExecution($("content"), g, s.diagram, sheet);
         $("content").innerHTML = renderSheet(g, s.diagram, sheet);
         if (["states", "activity"].includes(s.diagram)) {
           const list = $("content").querySelector(".steps");
-          drawBehavior(list, sheet.value).catch(() => {
+          drawBehavior(list, sheet.value, s.diagram).catch(() => {
             list.insertAdjacentHTML(
               "beforebegin",
               '<p role="status">Showing transitions as a list.</p>',

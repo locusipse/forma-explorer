@@ -101,3 +101,13 @@ Add `"compensationPolicy": {"maxAttempts": 2, "manualRetry": true}` beside `comp
 The [resume example](examples/resume/README.md) uses Centurion's durable interaction and replays the recorded prefix across daemon restarts. Discovery correlates the answered approval with its run and interaction ID via `interaction list --status answered`. The snapshot retains only the ID and approve or reject value for rollback approvals. Unverified decisions cannot demonstrate successful cleanup.
 
 Explorer shows operator instructions and reads the resulting history. Use a trusted local mapping and inspect the actual prompt in Centurion before acting. Set CENTURION_DATABASE explicitly. The operator helper verifies the installed workflow identity, waiting root, current rollback request and pending approval before invoking the local Centurion CLI in process. The daemon socket does not serve interaction answers. A browser import never authorizes or triggers a mutation.
+
+## State machines and activities
+
+With a run selected, switch **Projection** between **UML · Sequence**, **UML · State machine** and **UML · Activity**. The scenario and run stay in the URL. Choosing a different scenario clears the run. A standalone authored state machine or activity has its own owner and remains independent of run matching.
+
+The state machine for a scenario summarizes one recorded event stream. Select the parent or a particular child by group path and item. Repeated transitions share an arrow with a count. Select a recorded event to find its state, or use **Current state** to find the last observed phase. The ordered list retains individual event numbers. A child event number has meaning only within that run. These states summarize activity, join, retry, approval and terminal events. They do not establish the exact instant that a worker began executing or validate a separately authored state machine.
+
+The activity view derives control flow from sequence messages. Horizontal bars delimit parallel branches. Decision guards come from the scenario. The selected route and iteration come from recorded command keys. Expand one iteration to inspect its action outcomes or open a child history. The rollback section reports successful undo operations separately from the original failure. Without a selected run, the activity view shows the authored alternatives and the state view shows a generic run lifecycle.
+
+Try the [recovery workflow](examples/recovery/README.md) to inspect a retry and a fallback in different iterations, or the [resumable cleanup workflow](examples/resume/README.md) to follow a recorded decision through compensation.

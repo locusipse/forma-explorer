@@ -65,7 +65,7 @@ function operatorReview(r) {
  <p>From the prototype directory, set CENTURION_DATABASE to the source store and replace MAPPING with the trusted mapping file. Run one command.</p>
  <code>${esc(cmd)} approve</code><code>${esc(cmd)} reject</code></details>`;
 }
-function rollbackView(r) {
+export function rollbackView(r) {
   if (!r) return "";
   const reason = r.trigger
     ? (r.trigger.type === "children.resolved"
@@ -319,7 +319,7 @@ export const comparisonStyles = `
 .nested-results small{font-size:11px;color:var(--dim)}
 @container(max-width:670px){.trace-pair{flex-direction:column}.trace-column{flex:auto}}
 `;
-function evidence(run) {
+export function evidence(run) {
   return `<details class="trace-events" data-run="${esc(run.id)}"><summary>${esc(run.item ? run.group + " / " + run.item : "Parent")} · ${esc(run.status.replaceAll("_", " "))} · ${run.events.length} events</summary><p>Run <code>${esc(run.id)}</code></p>
  <table><thead><tr><th>Event</th><th>Type</th><th>Command</th><th>At</th><th>Attempt ID</th><th>Retry target</th></tr></thead>
  <tbody>${run.events.map((e) => `<tr><td>#${e.seq}</td><td>${esc(e.type)}</td><td>${esc(e.key ?? "—")}</td><td>${esc(e.at)}</td><td>${esc(e.attempt ?? "—")}</td><td>${esc(e.retryAt ?? "—")}</td></tr>`).join("")}</tbody></table></details>`;
@@ -339,13 +339,13 @@ function tone(child, ok) {
         ? "failed"
         : "review";
 }
-function branchStatus(b) {
+export function branchStatus(b) {
   const policy = b.policies?.[0];
   return policy?.status && (!policy.reply || b.ok)
     ? policy.status
     : statusOf(b.child, b.ok);
 }
-function attemptEvidence(p) {
+export function attemptEvidence(p) {
   if (!p?.status) return "";
   const rows = p.primary.map((e, i) => {
     const delay = Date.parse(e.retryAt) - Date.parse(e.at);
@@ -466,7 +466,7 @@ function fork(
 
 // Keep the chosen route and its individual child outcomes visible even
 // when a long sequence has every iteration collapsed.
-function iterationOverview(iteration) {
+export function iterationOverview(iteration) {
   const selected = iteration.steps.flatMap(
     (s) => s.path?.paths?.filter((c) => c.taken) ?? [],
   );

@@ -3,28 +3,35 @@ import { esc } from "@locusipse/ui-framework";
 
 // Keep the text and keyboard controls available while the layout runs.
 // A late layout can only replace its own, still-mounted list.
-export async function drawBehavior(list, model) {
+export async function drawBehavior(list, model, diagram) {
   const positions = new Map(model.steps.map((s, i) => [s.id, i]));
   const edges = [];
   const children = model.steps.map((v, i) => {
     for (const t of v.next ?? []) {
-      const text = t.event + (t.guard ? " [" + t.guard + "]" : "");
+      const text =
+        t.event +
+        (t.count > 1 ? " ×" + t.count : "") +
+        (t.guard ? " [" + t.guard + "]" : "");
       edges.push({
         id: "e" + edges.length,
         sources: ["n" + i],
         targets: ["n" + positions.get(t.to)],
         labels: [
-          { text, width: 160, height: Math.ceil(text.length / 16) * 20 + 14 },
+          {
+            text,
+            width: Math.min(160, Math.max(62, text.length * 8 + 16)),
+            height: Math.ceil(text.length / 16) * 19 + 12,
+          },
         ],
       });
     }
     return {
       id: "n" + i,
-      width: 192,
-      height: Math.ceil(v.title.length / 17) * 20 + 48,
+      width: 174,
+      height: Math.ceil(v.title.length / 16) * 20 + 52,
     };
   });
-  if (!edges.length) return;
+  list.dataset.diagram = diagram;
   const layout = await new ELK().layout({
     id: "diagram",
     children,
@@ -32,6 +39,7 @@ export async function drawBehavior(list, model) {
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
+      "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.spacing.nodeNode": "36",
       "elk.layered.spacing.nodeNodeBetweenLayers": "42",
@@ -51,7 +59,7 @@ export async function drawBehavior(list, model) {
   let arrows = "",
     labels = "",
     nodes = "";
-  for (const edge of layout.edges) {
+  for (const edge of layout.edges ?? []) {
     for (const section of edge.sections) {
       const points = [
         section.startPoint,
@@ -78,17 +86,30 @@ export async function drawBehavior(list, model) {
   }
   for (const c of layout.children) {
     const step = model.steps[Number(c.id.slice(1))];
+    const kind = step.kind || (diagram === "activity" ? "action" : "state");
     nodes +=
-      '<section class="uml-step" style="' +
+      '<section class="uml-step ' +
+      esc(kind) +
+      (step.current ? " current" : "") +
+      '" style="' +
       rect(c) +
       '" tabindex="-1">' +
       (step.id === model.initial
         ? '<span class="start">● Initial</span>'
         : "") +
+      (["decision", "merge"].includes(kind)
+        ? "<span>◆ " + kind + "</span>"
+        : ["fork", "join"].includes(kind)
+          ? "<span>" + kind + "</span>"
+          : "") +
       "<h3>" +
       esc(step.title) +
       "</h3>" +
-      (!step.next?.length ? "<small>End</small>" : "") +
+      (step.visits
+        ? `<small>${step.visits} ${step.visits === 1 ? "visit" : "visits"}${step.current ? (step.terminal ? " · ◉ End" : " · Current") : ""}</small>`
+        : !step.next?.length
+          ? "<small>◉ End</small>"
+          : "") +
       "</section>";
   }
   list.classList.add("routed");

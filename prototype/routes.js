@@ -46,7 +46,11 @@ export function decode(g, base, url) {
       )
         return missing();
       state.sheet = p.get("sheet") || all[0].id;
-      if (id === "sequence" && p.get("run")) state.run = p.get("run");
+      if (
+        (id === "sequence" || all.find((v) => v.id === state.sheet)?.derived) &&
+        p.get("run")
+      )
+        state.run = p.get("run");
     }
   }
   for (const k of ["sel", "focus", "feature"]) {
