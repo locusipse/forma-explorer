@@ -80,7 +80,7 @@ test("sequence links preserve operation order, escape text, inspect recipients a
   q(".message").click();
   await until(() => q("#body"));
   assert.ok(q(".reply.reverse"));
-  change(feature + "/no", "#diagram .choice:last-child select");
+  change(feature + "/no", "#diagram .choice:last-of-type select");
   assert.match(w.location.hash, /%2Fno/);
   assert.match(q(".reply").textContent, /no/);
   click("back");

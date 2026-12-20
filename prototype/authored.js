@@ -66,8 +66,10 @@ function participant(node) {
     "</button>"
   );
 }
-function sequence(g, scenario) {
-  const ids = [...new Set(scenario.messages.flatMap((m) => [m.from, m.to]))];
+export function sequence(g, scenario, actors) {
+  const ids = actors ?? [
+    ...new Set(scenario.messages.flatMap((m) => [m.from, m.to])),
+  ];
   const index = new Map(ids.map((id, i) => [id, i]));
   const names = ids.map((id) => g.byId.get(id));
   const heading = names.map(participant).join("");
@@ -86,9 +88,10 @@ function sequence(g, scenario) {
       const left = ((Math.min(a, b) + 0.5) * 100) / ids.length,
         width = (Math.abs(b - a) * 100) / ids.length;
       const caption =
-        m.kind === "reply"
+        m.caption ??
+        (m.kind === "reply"
           ? m.label || "Reply to " + m.replyTo
-          : m.operation + (m.label ? " · " + m.label : "");
+          : m.operation + (m.label ? " · " + m.label : ""));
       const title =
         names[a].name +
         " → " +
@@ -105,6 +108,7 @@ function sequence(g, scenario) {
             ? "signal"
             : "call") +
         (a > b ? " reverse" : "") +
+        (m.difference ? " difference" : "") +
         '" data-act="participant:' +
         names[b].idx +
         '" aria-label="' +
@@ -116,7 +120,7 @@ function sequence(g, scenario) {
         "%;width:" +
         width +
         '%"><span><b>' +
-        (i + 1) +
+        esc(m.number ?? i + 1) +
         "</b> " +
         esc(caption) +
         "</span></button></div>"

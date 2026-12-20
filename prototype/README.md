@@ -51,4 +51,4 @@ Open **Map → Projection → UML · Sequence** and choose a scenario. Filled ar
 
 The projection menu offers Classes, State machine, Activity and Deployment when Forma provides the corresponding facts. Select a transition to focus its target. The viewer also provides shortcuts in the owning node's Details panel. The initial graph request asks for diagram data. Subsequent polls request the summary and reload diagram data on a revision change. Older servers can still provide the original projections.
 
-Use the Forma example generator in `examples/diagrams/lending.py` and serve the generated project with the matching Forma binary. Open `/prototype.html` for the new views. See the [Centurion integration assessment](observed-sequences.md) for execution evidence.
+Use the Forma example generator in `examples/diagrams/lending.py` and serve the generated project with the matching Forma binary. Open `/prototype.html` for the new views. See the [Centurion comparison guide](observed-sequences.md) for execution evidence.

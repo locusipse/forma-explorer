@@ -1,0 +1,15 @@
+{
+  "product": "PROD-01a2935a-807d-7f7f-92b4-46007adf1201",
+  "graph": "2db9de30858f662fc0870099c6b3f561737e025a6372088f531024dd238ff27d",
+  "feature": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204",
+  "scenario": "invoice",
+  "workflow": {
+    "name": "script:explorer-acceptance",
+    "version": 1,
+    "source_sha256": "409b027d4355f4afd24d2d629a7f15799c9e272835499d81fd6c549ab29ad08d"
+  },
+  "bindings": [
+    {"call":"price-order","type":"timer","key":"price-order","durationMs":35000},
+    {"call":"finalize-invoice","type":"timer","key":"finalize-invoice","durationMs":20000}
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204",
+  "kind": "feature",
+  "name": "prepare-invoice",
+  "files": [],
+  "parent": "SYS-01a2935a-807d-7f7f-92b4-46007adf1202",
+  "intent": "Wait for pricing, then wait for invoice finalization.",
+  "requires": [
+    {
+      "node": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203",
+      "uses": [
+        {
+          "name": "sleep"
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "invoice",
+      "title": "Prepare invoice",
+      "messages": [
+        {
+          "id": "price-order",
+          "kind": "call",
+          "operation": "sleep",
+          "label": "price-order \u00b7 35 s",
+          "from": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204",
+          "to": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203"
+        },
+        {
+          "id": "price-order-elapsed",
+          "kind": "reply",
+          "replyTo": "price-order",
+          "label": "Timer fired",
+          "from": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203",
+          "to": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204"
+        },
+        {
+          "id": "finalize-invoice",
+          "kind": "call",
+          "operation": "sleep",
+          "label": "finalize-invoice \u00b7 20 s",
+          "from": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204",
+          "to": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203"
+        },
+        {
+          "id": "finalize-invoice-elapsed",
+          "kind": "reply",
+          "replyTo": "finalize-invoice",
+          "label": "Timer fired",
+          "from": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203",
+          "to": "FEAT-01a2935a-807d-7f7f-92b4-46007adf1204"
+        }
+      ]
+    }
+  ],
+  "accept": [
+    {
+      "name": "Waits occur in order",
+      "given": [
+        "An order"
+      ],
+      "when": [
+        "The workflow starts"
+      ],
+      "then": [
+        "Pricing precedes finalization"
+      ]
+    }
+  ],
+  "audience": "product"
+}

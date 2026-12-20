@@ -1,3 +1,5 @@
+import { comparison, comparisonStyles } from "./compare.js";
+import { compare } from "./observation.js";
 import { drawBehavior } from "./behavior.js";
 import { authored, sheets, sheetStyles, renderSheet } from "./authored.js";
 import { loadContracts } from "./flows.js";
@@ -70,11 +72,13 @@ export function mountApp(
       inspectorStyles +
       diagramStyles +
       sheetStyles +
+      comparisonStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
   const { load, detail, query } = backend(api, signal);
   let timer, updateChecks;
+  const runs = new Map();
   const health = document.createElement("style");
   root.append(health);
   const modal = $("modal"),
@@ -133,12 +137,14 @@ export function mountApp(
     if (next.view === "Map" && g.nodes[next.focus])
       openGroups.add(g.nodes[next.focus].id);
     const old = s;
+    if (next.view !== "Map" || next.diagram !== "sequence") delete next.run;
     const redraw =
       reset ||
       !old ||
       old.view !== next.view ||
       old.diagram !== next.diagram ||
       old.sheet !== next.sheet ||
+      old.run !== next.run ||
       old.focus !== next.focus ||
       old.feature !== next.feature ||
       !!restore;
@@ -365,7 +371,9 @@ export function mountApp(
     const sub =
       s.view === "Map"
         ? current
-          ? current.description
+          ? s.run
+            ? "Authored scenario compared with recorded Centurion events"
+            : current.description
           : "Architecture · " +
             g.tree.children(g.nodes[s.focus]?.id).length +
             " at this level"
@@ -437,9 +445,42 @@ export function mountApp(
             s.diagram === "sequence" ? "Scenario" : "Owner",
             list,
             s.sheet,
-            (sheet) => go({ ...s, sheet, sel: -1, tab: "Details" }, true),
+            (sheet) =>
+              go(
+                { ...s, sheet, run: undefined, sel: -1, tab: "Details" },
+                true,
+              ),
           ),
         );
+      }
+      if (current && s.diagram === "sequence") {
+        $("diagram").insertAdjacentHTML(
+          "beforeend",
+          btn("import-run", "Import run", "ArrowUp") +
+            (s.run ? btn("clear-run", "Close comparison", "X") : "") +
+            '<input hidden type="file" accept=".json,application/json" id="runfile">',
+        );
+        const input = $("runfile");
+        input.onchange = async () => {
+          const state = s;
+          try {
+            const file = input.files[0];
+            if (!file) return;
+            if (file.size > 8 * 1024 * 1024)
+              throw Error("Select an observation under 8 MB.");
+            const data = JSON.parse(await file.text());
+            if (state !== s || signal.aborted) return;
+            const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
+            compare(g, sheet, data);
+            runs.set(data.run.id, data);
+            go({ ...s, run: data.run.id, sel: -1, tab: "Details" }, true);
+          } catch (e) {
+            input.value = "";
+            toast(
+              e instanceof SyntaxError ? "Invalid observation JSON" : e.message,
+            );
+          }
+        };
       }
       if (current && graph?.projection) explainSelection();
     }
@@ -587,6 +628,34 @@ export function mountApp(
       const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
       if (sheet) {
         $("content").className = "authored";
+        if (s.run) {
+          const key = s.run;
+          try {
+            let data = runs.get(key);
+            if (!data) {
+              $("content").textContent = "Loading run history…";
+              const res = await fetch(api + "centurion-observation.json", {
+                cache: "no-store",
+                signal,
+              });
+              if (!res.ok)
+                throw Error(
+                  "Import the observation file again to compare this run.",
+                );
+              data = await res.json();
+              if (id !== drawId || signal.aborted) return;
+              if (data?.run?.id !== key)
+                throw Error("The observation file belongs to another run.");
+            }
+            $("content").innerHTML = comparison(g, sheet, data);
+            runs.set(key, data);
+          } catch (e) {
+            if (id === drawId && !signal.aborted)
+              $("content").innerHTML =
+                '<p class="load-state" role="alert">' + esc(e.message) + "</p>";
+          }
+          return;
+        }
         $("content").innerHTML = renderSheet(g, s.diagram, sheet);
         if (["states", "activity"].includes(s.diagram)) {
           const list = $("content").querySelector(".steps");
@@ -1078,6 +1147,8 @@ export function mountApp(
           relationships(g, graph.projection) +
           "</div>",
       );
+    if (a === "import-run") return $("runfile").click();
+    if (a === "clear-run") return go({ ...s, run: undefined }, true);
     if (a === "participant") return go({ ...s, sel: idx, tab: "Details" });
     if (a === "transition")
       return $("content").querySelectorAll(".uml-step")[idx]?.focus();

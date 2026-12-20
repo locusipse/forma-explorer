@@ -9,6 +9,7 @@ export function route(g, s) {
   if (isMap(s)) {
     params.set("tab", s.tab);
     if (s.view === "Map" && s.diagram) params.set("diagram", s.diagram);
+    if (s.run) params.set("run", s.run);
     if (s.view === "Map" && s.sheet) params.set("sheet", s.sheet);
     for (const k of ["sel", "focus", "feature"])
       if (g.nodes[s[k]]) params.set(k, g.nodes[s[k]].id);
@@ -45,6 +46,7 @@ export function decode(g, base, url) {
       )
         return missing();
       state.sheet = p.get("sheet") || all[0].id;
+      if (id === "sequence" && p.get("run")) state.run = p.get("run");
     }
   }
   for (const k of ["sel", "focus", "feature"]) {

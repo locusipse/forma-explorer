@@ -1,0 +1,9 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "PROD-01a2935a-807d-7f7f-92b4-46007adf1201",
+  "kind": "product",
+  "name": "invoice-demo",
+  "files": [],
+  "intent": "Compare the waits in the invoice acceptance workflow with its Centurion history."
+}

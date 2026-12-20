@@ -1,0 +1,18 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "OUT-01a2935a-807d-7f7f-92b4-46007adf1203",
+  "kind": "outside",
+  "name": "timer",
+  "files": [],
+  "parent": "PROD-01a2935a-807d-7f7f-92b4-46007adf1201",
+  "intent": "Centurion workflow timer.",
+  "exposes": [
+    {
+      "names": [
+        "sleep"
+      ],
+      "promise": "The workflow resumes after the requested delay."
+    }
+  ]
+}
