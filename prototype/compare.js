@@ -175,8 +175,9 @@ export const comparisonStyles = `
 .track small{font-size:11px;display:block;color:var(--dim)}
 .track.nested b{padding-left:12px;border-left:2px solid #dbd6fa;color:#6657b5}
 .fork .outcomes{padding:16px}
-.fork .outcomes ul{padding-left:18px;margin:8px 0 0}
-.fork .outcomes li{overflow-wrap:anywhere}
+.nested-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;margin-top:12px}
+.nested-results section{display:grid;justify-items:center;align-content:start;background:#f7fafb;gap:8px;padding:10px 4px;border-radius:9px;border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}
+.nested-results small{font-size:11px;color:var(--dim)}
 @container(max-width:670px){.trace-pair{flex-direction:column}.trace-column{flex:auto}}
 `;
 function evidence(run) {
@@ -201,7 +202,14 @@ function tone(child, ok) {
 }
 function nestedList(group) {
   if (!group) return "";
-  return `<ul>${group.branches.map((b) => `<li>${esc(b.rule.item)} · <b>${esc(statusOf(b.child, b.ok))}</b>${nestedList(b.nested)}</li>`).join("")}</ul>`;
+  return `<div class="nested-results">${group.branches
+    .map((b) => {
+      const id = b.messages[0].id;
+      const name = id === b.rule.item ? id : id + " → " + b.rule.item;
+      const elapsed = b.observed[1]?.elapsed;
+      return `<section><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key)}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${nestedList(b.nested)}</section>`;
+    })
+    .join("")}</div>`;
 }
 function fork(
   g,

@@ -26,16 +26,18 @@
           "item": "tax",
           "type": "timer",
           "key": "tax",
-          "durationMs": 7000
+          "durationMs": 7000,
+          "call": "tax"
         },
         {
           "item": "discount",
           "type": "timer",
           "key": "discount",
-          "durationMs": 12000
+          "durationMs": 12000,
+          "call": "discount"
         }
       ]
     }
   ],
-  "graph": "5d81be11d2f09238eaf5ede003e2cfdcd470d4a65d115169deeaf0120ece6cd8"
+  "graph": "130cd8c07c779459f7fa7f0a2ad8c03b244abd4c0dc3f38d8a48cd5fc8843c68"
 }

@@ -2,7 +2,7 @@
 
 ## Spec and acceptance checks
 
-Observe a running Centurion workflow, follow two levels of fan-out, preserve sibling outcomes when a branch fails and verify cancellation through the tree. Use the authored order verification graph from the parallel example. The mapping refines pricing with two expected runtime checks.
+Observe a running Centurion workflow, follow two levels of fan-out, preserve sibling outcomes when a branch fails and verify cancellation through the tree. Use the graph in this directory. The pricing service declares tax and discount dependencies. Its enclosing call owns a fanOut with two call and reply pairs. The mapping binds these calls to the quote group by ID.
 
 | Check | Workflow | Evidence |
 | --- | --- | --- |
@@ -24,17 +24,17 @@ export CENTURION_DATABASE="$BASE/run.db"
 bash examples/live/install.sh "$CENTURION_DATABASE"
 mkdir "$BASE/site" "$BASE/project"
 cp ../dist/prototype.* "$BASE/site/"
-cp -R examples/parallel/graph "$BASE/project/"
+cp -R examples/live/graph "$BASE/project/"
 centuriond serve --database "$CENTURION_DATABASE" &
 daemon_pid=$!
-forma serve -port 48194 -page "$BASE/site" "$BASE/project" &
+forma serve -port 48195 -page "$BASE/site" "$BASE/project" &
 forma_pid=$!
 node discover-centurion.mjs examples/live/mapping.json "$BASE/site" --watch &
 watch_pid=$!
 function demo_run { centurion --database "$CENTURION_DATABASE" --daemon join --json run "$@"; }
 ```
 
-Open [the sequence view](http://127.0.0.1:48194/prototype.html#ref=PROD-01a294b6-0e73-733e-857d-341fe87d3801&view=Map&diagram=sequence). Start one run at a time and select it in **Centurion run**. Expand a history and watch it update. Each run takes about twelve seconds.
+Open [the sequence view](http://127.0.0.1:48195/prototype.html#ref=PROD-01a294b6-0e73-733e-857d-341fe87d3801&view=Map&diagram=sequence). Start one run at a time and select it in **Centurion run**. Expand a history and watch it update. Each run takes about twelve seconds.
 
 ```bash
 demo_run start order-root@1 --input '{"mode":"success"}'

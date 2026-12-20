@@ -66,6 +66,21 @@ function participant(node) {
     "</button>"
   );
 }
+function innerGroup(g, call) {
+  const owner = g.byId.get(call.to);
+  const children = call.fanOut.messages;
+  const branches = children
+    .map((m, i) => {
+      if (i % 2) return "";
+      const recipient = g.byId.get(m.to),
+        reply = children[i + 1];
+      return `<div class="fan-branch"><button data-act="participant:${recipient.idx}"><b>${esc(recipient.name)}</b><span>→ ${esc(m.operation)}${m.label ? " · " + esc(m.label) : ""}</span></button>
+ ${m.fanOut ? innerGroup(g, m) : ""}
+ <button class="fan-return" data-act="participant:${owner.idx}">↩ ${esc(reply.label || reply.id)}</button></div>`;
+    })
+    .join("");
+  return `<section class="fan-group"><strong>${esc(owner.name)} · Parallel</strong><div class="fan-branches">${branches}</div><small>Join all · ${children.length / 2} replies</small></section>`;
+}
 export function sequence(g, scenario, actors) {
   if (scenario.parallel)
     return (
@@ -134,7 +149,8 @@ export function sequence(g, scenario, actors) {
         esc(m.number ?? i + 1) +
         "</b> " +
         esc(caption) +
-        "</span></button></div>"
+        "</span></button></div>" +
+        (m.fanOut ? innerGroup(g, m) : "")
       );
     })
     .join("");
@@ -257,6 +273,15 @@ export const sheetStyles = `
 .sequence{min-width:calc(var(--actors) * 170px);background:white;border:1px solid #dbe2ee;border-radius:12px;padding:20px 0}
 .lifelines{display:grid;grid-template-columns:repeat(var(--actors),minmax(0,1fr));position:sticky;top:0;z-index:2;background:white}
 .lifelines button{margin:0 8px}
+
+.fan-group{position:relative;margin:14px 10px 0;padding:10px;border:1px solid #d4cffa;border-radius:10px;background:#f7f6ff;font-size:12px;color:#5743a6;text-align:center;overflow-wrap:anywhere}
+.fan-branches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;margin:8px 0}
+.fan-branch{border:1px solid var(--line);border-radius:8px;background:white;min-width:0}
+.fan-branch button{display:grid;width:100%;gap:4px;justify-items:center;padding:8px 4px;font-size:12px;white-space:normal;color:var(--accent)}
+.fan-branch button:hover{background:#ebe8ff}
+.fan-branch .fan-return{color:#087864;border-top:1px dashed var(--line)}
+.fan-branch .fan-group{margin:4px;padding:4px}
+.fan-group small{font-size:11px}
 .timeline{position:relative;padding:20px 0 34px}
 .life{position:absolute;top:0;bottom:0;border-left:1.5px dashed #a2b3cb}
 .message{display:block;position:relative;padding:18px 8px 9px;border-bottom:2px solid currentColor;white-space:normal;line-height:1.5;color:#5241b0;font-size:13px;text-align:center;border-radius:0}

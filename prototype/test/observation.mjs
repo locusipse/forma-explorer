@@ -384,3 +384,72 @@ test("an open comparison follows child-only changes then cancellation without lo
   assert.ok(q("details").open);
   assert.equal(q(".trace-summary .matched"), null);
 });
+
+function authoredFixture() {
+  const state = nestedFixture();
+  const { data, sheet } = state;
+  const outer = sheet.value.messages[2];
+  const ids = ["tax", "discount"];
+  outer.fanOut = {
+    messages: ids.flatMap((id) => [
+      { kind: "call", id, operation: "check", from: outer.to, to: outer.from },
+      {
+        kind: "reply",
+        id: id + "-ok",
+        label: "Passed",
+        replyTo: id,
+        from: outer.from,
+        to: outer.to,
+      },
+    ]),
+  };
+  const rules = data.mapping.bindings[1].bindings;
+  rules.forEach((r, i) => (r.call = ids[i]));
+  rules.reverse();
+  return state;
+}
+test("nested mappings use authored call IDs regardless of binding and history order", () => {
+  const { g, sheet, data } = authoredFixture();
+  const result = compare(g, sheet, data);
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.branches[1].nested.branches.map((b) => [
+      b.messages[0].id,
+      b.child.item,
+    ]),
+    [
+      ["tax", "first"],
+      ["discount", "second"],
+    ],
+  );
+  for (const change of [
+    (r) => r.bindings.pop(),
+    (r) => (r.bindings[0].call = "missing"),
+    (r) => (r.bindings[1].call = "discount"),
+    (r) => (r.type = "activity"),
+    (r) => r.bindings.push({ ...r.bindings[0], call: "extra", item: "extra" }),
+  ]) {
+    const copy = structuredClone(data);
+    change(copy.mapping.bindings[1]);
+    assert.throws(() => compare(g, sheet, copy));
+  }
+});
+test("authored branches render between the enclosing call and return before importing evidence", async (t) => {
+  const { graph } = authoredFixture();
+  const { q, mount, until } = viewer(
+    t,
+    graph,
+    "#ref=" + graph.product.id + "&view=Map&diagram=sequence",
+  );
+  t.after(mount());
+  await until(() => q(".fan-group"));
+  const group = q(".fan-group");
+  assert.equal(group.querySelectorAll(".fan-branch").length, 2);
+  assert.ok(group.previousElementSibling.querySelector(".call"));
+  assert.ok(group.nextElementSibling.querySelector(".reply"));
+  assert.match(group.textContent, /Join all · 2 replies/);
+  assert.notEqual(
+    group.querySelector(".fan-return").dataset.act,
+    group.querySelector("button").dataset.act,
+  );
+});

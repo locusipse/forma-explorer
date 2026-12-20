@@ -276,15 +276,15 @@ function linear(run, events, messages, rules) {
   return { messages, observed: aligned, matched, ok, other, retries };
 }
 
-// Every fan-out has its own item namespace. Only the outer calls are
-// authored messages. Inner commands are explicit runtime expectations.
+// Every fan-out has its own item namespace. Authored call IDs set presentation
+// order. Older graphs can still carry runtime-only nested expectations.
 function parallel({ mapping, events, children = [], run }, messages) {
   const byParent = new Map();
   for (const child of children) {
     if (!byParent.has(child.parent)) byParent.set(child.parent, []);
     byParent.get(child.parent).push(child);
   }
-  function group(parent, key, rules, pairs, depth) {
+  function group(parent, key, rules, authored, depth) {
     if (
       depth > 32 ||
       !text(key) ||
@@ -294,6 +294,19 @@ function parallel({ mapping, events, children = [], run }, messages) {
       rules.some((r) => !text(r.item) || !text(r.key))
     )
       throw Error("Each parallel call needs a unique child item.");
+    let pairs;
+    if (authored) {
+      pairs = authored
+        .filter((v) => v.kind === "call")
+        .map((call) => [call, authored.find((v) => v.replyTo === call.id)]);
+      const bindings = new Map(rules.map((r) => [r.call, r]));
+      if (
+        pairs.length !== rules.length ||
+        pairs.some(([call, reply]) => !reply || !bindings.has(call.id))
+      )
+        throw Error("Missing or unknown call mapping in group " + key + ".");
+      rules = pairs.map(([call]) => bindings.get(call.id));
+    }
     const direct = byParent.get(parent?.id) ?? [];
     const branches = rules.map((rule, i) => {
       const child = direct.find((c) => c.group === key && c.item === rule.item);
@@ -301,8 +314,17 @@ function parallel({ mapping, events, children = [], run }, messages) {
         { kind: "call", id: rule.item },
         { kind: "reply", id: "reply:" + rule.item, replyTo: rule.item },
       ];
+      const fanOut = pair[0].fanOut;
+      if (fanOut && rule.type !== "group")
+        throw Error("Expected a group mapping for " + pair[0].id + ".");
       if (rule.type === "group") {
-        const nested = group(child, rule.key, rule.bindings, null, depth + 1);
+        const nested = group(
+          child,
+          rule.key,
+          rule.bindings,
+          fanOut?.messages,
+          depth + 1,
+        );
         return {
           rule,
           child,
@@ -346,13 +368,11 @@ function parallel({ mapping, events, children = [], run }, messages) {
         joined && parent?.status === "completed" && matched === branches.length,
     };
   }
-  const pairs = messages
-    .filter((v) => v.kind === "call")
-    .map((call) => [call, messages.find((v) => v.replyTo === call.id)]);
-  const rules = pairs.map(([call]) =>
-    mapping.bindings.find((b) => b.call === call.id),
+  return group(
+    { ...run, events },
+    mapping.group,
+    mapping.bindings,
+    messages,
+    0,
   );
-  if (rules.length !== mapping.bindings.length || rules.some((r) => !r))
-    throw Error("Missing parallel activity mapping.");
-  return group({ ...run, events }, mapping.group, rules, pairs, 0);
 }
