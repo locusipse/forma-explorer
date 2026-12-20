@@ -5,3 +5,8 @@ Forma serves static assets and its graph, query and note APIs together on loopba
 The build writes the D3 viewer to both index.html and prototype.html. Serve only dist. A packaged Forma binary contains only these entry points and the JavaScript bundle. For live Centurion discovery, use an explicit page folder with a filtered run index.
 
 The [fixtures](../testdata) mirror Forma server responses. For API changes, check them against the backend and run both suites as described in the [viewer guide](../README.md).
+
+Graph refresh, evaluation reads and discovery share a two-second polling
+loop. The viewer suspends it when hidden or after five seconds without user
+input. Returning to the page resumes a single loop. A read already in flight
+can finish. Disposing the viewer removes the activity listeners and timers.

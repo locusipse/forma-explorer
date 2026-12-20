@@ -10,7 +10,7 @@ The vendor archive pins [ui-framework](https://github.com/locusipse/ui-framework
 
 Standalone links use stable product and node IDs. Explicit links take precedence over the last visit in this tab. Back and Forward restore the view, inspector tab, graph camera, panel visibility, expanded branches and scroll position. Embedded viewers keep independent histories in memory. Missing targets return to Overview with an explanation.
 
-Overview requests the graph and product guide. Node details load on selection and are cached for the graph revision. The network layout runs on first use. Polls read the graph every two seconds and update evaluation summaries even when its structural hash is unchanged.
+Overview requests the graph and product guide. Node details load on selection and are cached for the graph revision. The network layout runs on first use. While browsing, polls read the graph every two seconds and update evaluation summaries even when its structural hash is unchanged.
 
 Run `npm test` from the repository root for the viewer suite. Build again before serving. For a live check, serve both example projects on separate ports. In Lending Desk search for `catalog.search.ranking`, open JSON, switch to Network and go Back. In Game Engine open the move-entity thread, zoom and reload.
 

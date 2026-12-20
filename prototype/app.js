@@ -1493,7 +1493,7 @@ export function mountApp(
           esc(connection) +
           " · " +
           esc(location.host) +
-          "</p><p>Refresh every two seconds, paused during dialogs. " +
+          "</p><p>Updates every two seconds while browsing. After server shutdown, start forma serve again. " +
           "Forma graph hash" +
           "</p>" +
           mono(g.source) +
@@ -1696,7 +1696,34 @@ export function mountApp(
       b.classList.toggle("stale", message !== "Live");
     } else $("foot").textContent = message;
   }
+  // Only browser interaction extends the polling window. Network traffic
+  // and evidence updates must never keep an unattended session alive.
+  let paused = false, away = false, reading = false, quiet;
+  function pause() {
+    paused = true;
+    clearTimeout(timer);
+    clearTimeout(quiet);
+    status("Paused · interact to resume");
+  }
+  function resume() {
+    if (away || document.hidden || signal.aborted) return;
+    clearTimeout(quiet);
+    quiet = setTimeout(pause, 5000);
+    if (!paused) return;
+    paused = false;
+    if (!reading) refresh();
+  }
+  for (const type of ["keydown", "pointerdown", "pointermove", "wheel", "touchmove", "click", "popstate"])
+    window.addEventListener(type, (event) => {
+      if (event.isTrusted) resume();
+    }, { capture: true, passive: true, signal });
+  window.addEventListener("focus", resume, { signal });
+  window.addEventListener("pagehide", () => { away = true; pause(); }, { signal });
+  window.addEventListener("pageshow", () => { away = false; resume(); }, { signal });
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume(), { signal });
   async function refresh() {
+    if (reading || signal.aborted || paused) return;
+    reading = true;
     try {
       if (modal.open) {
         if (s) status("Paused");
@@ -1755,13 +1782,22 @@ export function mountApp(
       if (!s && diagnostics.hidden) refusal({ error: error.message });
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
-      if (!signal.aborted) timer = setTimeout(refresh, 2000);
+      reading = false;
+      if (!signal.aborted) {
+        if (paused || document.hidden) pause();
+        else timer = setTimeout(refresh, 2000);
+      }
     }
   }
   status(connection);
-  refresh();
+  if (document.hidden) pause();
+  else {
+    resume();
+    refresh();
+  }
   return () => {
     clearTimeout(timer);
+    clearTimeout(quiet);
     clearTimeout(toast.timer);
     nav?.flush();
     resize.disconnect();
