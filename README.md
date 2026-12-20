@@ -1,5 +1,9 @@
 # Forma Explorer
 
+The default page is the [D3 viewer](prototype/README.md). Start with Overview, open an architecture projection or a feature thread, and select a node for details, contracts, checks and notes. [Compare Centurion runs](prototype/observed-sequences.md) with authored diagrams when matching evidence is available. A normal build serves the redesign at `/` and `/prototype.html`. The previous viewer remains accessible at `/classic.html`.
+
+## Classic viewer
+
 A local page that draws the architecture graph. It is served by `forma
 serve`, and shows the graph as three screens, each of one level of the
 graph: the drill-in (rectangles and arrows, laid out in layers; selecting a
@@ -48,8 +52,7 @@ the canvas.
 
 Anywhere else, with no program to ask, it shows a short message that says so.
 
-The page holds no logic about graphs: the program decides everything it
-shows. One known gap: the product view's "systems a feature touches" and the
+In Classic, the product view's "systems a feature touches" and the
 record relations of the panel (the records about a node, what a record is
 about, supersedes and cites) are still computed in the page from the
 graph-view edges. They move into a program query later. It is TypeScript on
@@ -76,7 +79,7 @@ The Go CLI and API remain in Forma.
 
 ## Test
 
-Run `npm run typecheck`, `npm test` and `npm run build` after installing dependencies.
+The root npm workspace builds and tests both viewers. Run `npm run typecheck`, `npm test` and `npm run build` after installing dependencies.
 For API changes, copy the four reviewed JSON fixtures from Forma's
 `internal/cli/testdata/serve/` to `testdata/`. Forma's `make viewer-test` compares
 the copies before testing this checkout.
@@ -89,18 +92,14 @@ answers of the queries the page asks, by request path, kept current by
 `testdata/game-engine.queries.json` are the same for the game engine example
 (the product and each feature's thread, `TestServeGameEngineFixtures`). The architecture screens' tests (`src/arch.test.ts`,
 and `src/ArchApp.test.tsx` for the page as it opens) read them: the pure functions in `src/arch.ts` turn them into the nodes and
-edges each screen draws, and `src/api.ts` is the page's only way to the
+edges each screen draws, and `src/api.ts` is the classic page's only way to the
 server. The routes are in the
 [graph guide](https://github.com/locusipse/forma/blob/main/docs/guides/graph.md#serving-the-viewer).
 
-## Not built
+## Classic viewer limitations
 
 The design's later stages: the proposed-diff view (a change opened in the
 thread screen, before and after; the server has no diff to answer with yet),
 a timeline over change records (there are none yet), notes on a node that
 become corrections, collapsing a region into one node, and editing a node in
 the page.
-
-## D3 prototype
-
-This branch adds an optional [second viewer](prototype/README.md) at `/prototype.html`. The current viewer remains at `/`.

@@ -62,7 +62,13 @@ const kindIcon = (n) =>
   })[n.kind] || "Box";
 export function mountApp(
   host,
-  { baseURL = "/", standalone = false, links = [], route = "" } = {},
+  {
+    baseURL = "/",
+    classic = false,
+    standalone = false,
+    links = [],
+    route = "",
+  } = {},
 ) {
   host.tabIndex = 0;
   const api = new URL(baseURL, location.href).href.replace(/\/?$/, "/");
@@ -288,7 +294,10 @@ export function mountApp(
         : icon("ChevronRight", 13) + "<b>" + s.view + "</b>") +
       "</nav>" +
       space +
-      `<a class="compare" target="_blank" rel="noopener" href="${esc(api)}">Current UI ${icon("ExternalLink", 14)}</a><button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
+      (classic
+        ? `<a class="compare" target="_blank" rel="noopener" href="${esc(api)}classic.html">Classic UI ${icon("ExternalLink", 14)}</a>`
+        : "") +
+      `<button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
       (n
         ? tool(
             "right",
@@ -1768,5 +1777,6 @@ export function mountApp(
 if (document.currentScript?.hasAttribute("data-standalone"))
   mountApp(document.getElementById("host"), {
     standalone: true,
+    classic: document.currentScript.hasAttribute("data-classic"),
     links: JSON.parse(document.currentScript.dataset.links || "[]"),
   });
