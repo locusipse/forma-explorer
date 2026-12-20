@@ -1,0 +1,7 @@
+[
+ {"type":"activity.completed","key":"reserve","event":"reserved","to":"held"},
+ {"type":"activity.failed","key":"reserve","event":"declined","to":"error"},
+ {"type":"workflow.completed","event":"confirm","to":"done"},
+ {"type":"workflow.failed","event":"abort","to":"failed"},
+ {"type":"workflow.cancelled","event":"cancel","to":"cancelled"}
+]

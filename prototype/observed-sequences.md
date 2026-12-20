@@ -124,4 +124,18 @@ For a standalone machine, keep the existing product, graph and workflow identity
 - Use success and failure for resolved child groups, and approve and reject for answered approvals. These events require outcome-specific rules. A negative completed check needs an explicit failure rule. Missing evidence cannot prove a match.
 - Replay starts at the initial state and uses parent history order. Workflow start, running, status changes, activity scheduling and timer scheduling are context unless mapped. The comparison checks other events, including the terminal event. A finished run should end at a final state or one without outgoing edges.
 - The current state's outgoing transitions must match the mapped event, target and guard exactly. An absent transition appears in dashed red. A missing handler for a failure is reported separately. Replay continues at a mapped target to avoid cascading findings. Events without a mapped target leave the cursor in place. Ambiguous matches require review.
-- A workflow failure can follow a fully authored path. A successful run can deviate. The verdict applies to the mapped parent stream, independent of sequence matching, and assumes the mapping correctly describes the workflow. Child internals remain separate event streams.
+- A workflow failure can follow a fully authored path. A successful run can deviate. The verdict includes the parent and explicitly mapped child streams. Sequence matching is independent.
+
+### Child workflows and parallel branches
+
+Add `groups` to `stateMachine` to check a fixed set of child slots. Each group has a unique command `key` and a `branches` array. Set `parallel: true` to require requested concurrency greater than one. This checks the requested policy. It cannot establish actual wall-clock overlap.
+
+Each branch specifies the exact `item`, child `definitionId` from the Centurion store, machine `owner`, and its own `events`. Add nested `groups` to a branch to check another level. Re-export older observations to include child definition IDs. Omit groups on a stream to check only its own events.
+
+Select a branch above the diagram to inspect its states, deviations and event history. Each stream follows its own sequence numbers. The comparison checks immediate ancestry, item identity, request size, join order and completed child count. An untaken conditional group needs no child history. A live request can still acquire children. Missing or incompatible evidence after a join is a finding.
+
+### Transition coverage
+
+Select a run and expand **Transition coverage**. The report combines finished roots in the discovery window and imported observations with the same product, revision, workflow name, version, source hash and state machine mapping. It counts each root ID once. Live families and families with child consistency findings are excluded. Child coverage includes only runs that executed the selected group and item path.
+
+Each reachable declared transition counts once, including guarded alternatives. Edges from unreachable states and observed deviations are excluded. A loop can produce multiple traversals in one run. Select a row to locate the source state. Full coverage can coexist with unexpected transitions.

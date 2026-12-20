@@ -197,3 +197,140 @@ test("deep links select the authored owner and escape recorded commands", async 
   q(".audit-error").click();
   assert.match(q(".uml-step:focus").textContent, /New order/);
 });
+
+import { transitionCoverage } from "../conformance.js";
+function familySample() {
+  const { graph, node, data } = sample();
+  const value = example("reservation");
+  const branches = ["catalog", "pricing"].map((item) => ({
+    item,
+    owner: "child",
+    definitionId: "pin",
+    events: example("reservation-events"),
+  }));
+  data.mapping.stateMachine.groups = [
+    { key: "holds", parallel: true, branches },
+  ];
+  const stream = (events) =>
+    events.map((e, i) => ({
+      ...data.events[0],
+      id: "e" + i,
+      seq: i + 1,
+      ...e,
+    }));
+  data.events = stream([
+    {},
+    { type: "children.requested", key: "holds", concurrency: 2, count: 2 },
+    { type: "children.resolved", key: "holds", succeeded: 1, count: 2 },
+    { type: "workflow.failed" },
+  ]);
+  data.run.last = 4;
+  data.children = branches
+    .map(({ item }, i) => {
+      const status = i ? "failed" : "completed";
+      return {
+        id: item,
+        parent: data.run.id,
+        group: "holds",
+        item,
+        definitionId: "pin",
+        status,
+        last: 3,
+        events: stream([
+          {},
+          { type: "activity." + status, key: "reserve" },
+          { type: "workflow." + status },
+        ]),
+      };
+    })
+    .reverse();
+  const g = {
+    ref: graph.product.id,
+    revision: graph.hash,
+    byId: new Map([["child", { diagrams: { stateMachine: value } }]]),
+  };
+  const check = () => compare(g, { machine: true, node, value: machine }, data);
+  return { check, data, value };
+}
+test("parallel streams replay independently, including a failed branch and a repaired model", () => {
+  const { check, value, data } = familySample();
+  const r = check();
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(
+    r.branches.map((b) => [b.child.id, b.model.issues.map((i) => i.issue)]),
+    [
+      ["catalog", []],
+      ["pricing", ["Unhandled failure"]],
+    ],
+  );
+  value.steps[0].next.push({ event: "declined", to: "error" });
+  assert.equal(check().branches[1].model.issues.length, 0);
+  data.children[0].definitionId = "changed";
+  assert.equal(check().problems[0].issue, "Child definition mismatch");
+  assert.equal(check().branches.length, 1);
+});
+test("incomplete joins are excluded, live requests may wait for missing siblings", () => {
+  const { check, data } = familySample();
+  data.children.pop();
+  const r = check();
+  assert.deepEqual(
+    r.problems.map((p) => p.issue),
+    ["Inconsistent child join", "Missing child history"],
+  );
+  assert.equal(transitionCoverage(r, null, [["run", r]]).runs, 0);
+  data.events.length = data.run.last = 2;
+  data.run.status = "waiting_children";
+  assert.deepEqual(check().problems, []);
+  data.events[1].concurrency = 1;
+  assert.equal(check().problems[0].issue, "Unexpected child request");
+});
+test("coverage separates branch paths, ignores live roots, duplicate IDs, unreachable and deviation edges", () => {
+  const { check } = familySample();
+  const r = check();
+  const families = [
+    ["a", r],
+    ["a", r],
+    ["b", r],
+    ["live", { ...r, live: true }],
+  ];
+  const [catalog, pricing] = r.branches.map((b) =>
+    transitionCoverage(b.model, b.path, families),
+  );
+  assert.equal(catalog.runs, 2);
+  assert.equal(catalog.covered, 2);
+  assert.equal(catalog.edges.length, 3);
+  assert.equal(pricing.covered, 0);
+  assert.equal(pricing.edges.length, 3);
+  assert.deepEqual(
+    catalog.edges.map((e) => e.hits),
+    [2, 0, 2],
+  );
+});
+test("nested groups resolve identical item names under the immediate parent", () => {
+  const { data, check } = familySample();
+  const group = data.mapping.stateMachine.groups[0];
+  const nested = structuredClone(group);
+  group.branches[0].groups = [nested];
+  const catalog = data.children[1];
+  catalog.events = [
+    catalog.events[0],
+    ...data.events.slice(1, 3),
+    { ...catalog.events.at(-1), seq: 4, id: "end" },
+  ];
+  catalog.last = 4;
+  data.children.push(
+    ...data.children.map((c) => ({
+      ...c,
+      parent: catalog.id,
+      id: "nested-" + c.id,
+    })),
+  );
+  const r = check();
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.branches[2].path, [
+    "holds",
+    "catalog",
+    "holds",
+    "pricing",
+  ]);
+});

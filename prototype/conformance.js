@@ -183,3 +183,52 @@ export function replayMachine(machine, binding, events, live) {
     unvisited: model.steps.filter((s) => !s.visits && !s.unreachable),
   };
 }
+
+// Count a loop once per root for coverage, and every time for frequency.
+// The selected path keeps two slots using the same machine independent.
+export function transitionCoverage(model, path, families) {
+  const states = new Map(model.steps.map((s) => [s.id, s.title]));
+  const edges = model.steps.flatMap((s) =>
+    s.next.flatMap((edge, i) =>
+      edge.deviation || s.unreachable
+        ? []
+        : [
+            {
+              from: s,
+              index: i,
+              edge,
+              target: states.get(edge.to),
+              runs: 0,
+              hits: 0,
+            },
+          ],
+    ),
+  );
+  const seen = new Set();
+  for (const [id, family] of families) {
+    if (
+      seen.has(id) ||
+      family.live ||
+      family.problems.length ||
+      family.branches.some((b) => b.model.live)
+    )
+      continue;
+    const stream = path
+      ? family.branches.find(
+          (b) => JSON.stringify(b.path) === JSON.stringify(path),
+        )?.model
+      : family;
+    if (!stream) continue;
+    seen.add(id);
+    for (const item of edges) {
+      const count = stream.steps[item.from.index].next[item.index].count;
+      if (count) item.runs++;
+      item.hits += count;
+    }
+  }
+  return {
+    runs: seen.size,
+    edges,
+    covered: edges.filter((e) => e.runs).length,
+  };
+}

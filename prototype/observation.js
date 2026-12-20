@@ -51,6 +51,7 @@ export function extract(run, history, mapping, children = []) {
       const start = h[0]?.payload;
       return {
         id: r.id,
+        definitionId: r.definition_id,
         status: r.status,
         last: r.last_event_sequence,
         parent: start?.parent_run_id,
@@ -198,7 +199,7 @@ export function compare(g, sheet, data) {
   if (sheet.machine) {
     if (m.stateMachine?.owner !== sheet.node.id)
       throw Error("This run is not mapped to the selected state machine.");
-    return replayMachine(sheet.value, m.stateMachine, events, active(run));
+    return compareFamily(g, sheet.value, data);
   }
   if (!Array.isArray(m.bindings) || !m.bindings.length)
     throw Error("No sequence mapping for this observation.");
@@ -836,4 +837,125 @@ function structured(
     messages,
     0,
   );
+}
+
+// Only parent-local request and join events establish branch boundaries.
+// Sibling clocks and sequence numbers are never compared.
+function compareFamily(g, machine, data) {
+  const { run, events, mapping, children = [] } = data;
+  const root = replayMachine(
+    machine,
+    mapping.stateMachine,
+    events,
+    active(run),
+  );
+  const branches = [],
+    problems = [];
+  const descendants = new Map();
+  for (const child of children) {
+    if (!descendants.has(child.parent)) descendants.set(child.parent, []);
+    descendants.get(child.parent).push(child);
+  }
+  function visit(parent, stream, binding, path) {
+    if (binding.groups === undefined) return;
+    if (!Array.isArray(binding.groups)) throw Error("Invalid child groups.");
+    const direct = descendants.get(parent.id) ?? [];
+    const groups = new Set();
+    for (const group of binding.groups) {
+      if (
+        !text(group?.key) ||
+        groups.has(group.key) ||
+        !Array.isArray(group.branches) ||
+        !group.branches.length ||
+        (group.parallel !== undefined && typeof group.parallel !== "boolean")
+      )
+        throw Error("Invalid or repeated child group.");
+      groups.add(group.key);
+      const prefix = [...path, group.key];
+      const report = (issue) => problems.push({ path: prefix, issue });
+      const members = direct.filter((c) => c.group === group.key);
+      const requests = stream.filter(
+        (e) => e.type === "children.requested" && e.key === group.key,
+      );
+      const joins = stream.filter(
+        (e) => e.type === "children.resolved" && e.key === group.key,
+      );
+      const [start] = requests,
+        [end] = joins;
+      const seen = !!(start || end || members.length);
+      const waiting = active(parent) && !end;
+      if (seen) {
+        if (
+          requests.length !== 1 ||
+          start?.count !== group.branches.length ||
+          (group.parallel &&
+            !(
+              Number.isSafeInteger(start?.concurrency) && start.concurrency > 1
+            ))
+        )
+          report("Unexpected child request");
+        if (
+          joins.length > 1 ||
+          (!waiting && !end) ||
+          (end &&
+            (end.seq <= start?.seq ||
+              end.count !== start?.count ||
+              end.count !== members.length ||
+              members.some(active) ||
+              end.succeeded !==
+                members.filter((c) => c.status === "completed").length))
+        )
+          report("Inconsistent child join");
+      }
+      const items = new Set();
+      for (const branch of group.branches) {
+        const value = g.byId.get(branch.owner)?.diagrams?.stateMachine;
+        if (
+          !value ||
+          !text(branch.item) ||
+          !text(branch.definitionId) ||
+          items.has(branch.item)
+        )
+          throw Error("Invalid branch mapping or missing child state machine.");
+        items.add(branch.item);
+        const child = members.find((c) => c.item === branch.item);
+        const where = [...prefix, branch.item];
+        if (!child) {
+          if (seen && !waiting)
+            problems.push({ path: where, issue: "Missing child history" });
+          continue;
+        }
+        if (child.definitionId !== branch.definitionId) {
+          problems.push({ path: where, issue: "Child definition mismatch" });
+          continue;
+        }
+        const model = replayMachine(value, branch, child.events, active(child));
+        branches.push({ path: where, owner: branch.owner, child, model });
+        visit(child, child.events, branch, where);
+      }
+      for (const c of members)
+        if (!items.has(c.item))
+          problems.push({
+            path: [...prefix, c.item],
+            issue: "Unexpected branch",
+          });
+    }
+    for (const c of direct)
+      if (!groups.has(c.group))
+        problems.push({
+          path: [...path, c.group, c.item],
+          issue: "Unexpected child group",
+        });
+  }
+  visit(run, events, mapping.stateMachine, []);
+  return {
+    ...root,
+    branches,
+    problems,
+    findings: [
+      ...root.issues,
+      ...problems,
+      ...branches.flatMap((b) => b.model.issues),
+    ],
+  };
 }

@@ -33,3 +33,15 @@ Open [the verification state machine](http://127.0.0.1:48202/prototype.html#ref=
 | Stuck recovery approved | An unhandled failure goes from Retry authorized to Releasing holds. |
 
 To resolve the example findings, add the declined and manual retry failed transitions from the respective states to cleanup. Connect Escalated only if the business process actually supports it. Regenerate the project and mapping for any changed model. Stop the comparison with `kill "$watcher_pid" "$viewer_pid"`.
+
+## Include the catalog and pricing children
+
+Supply the installed resume-check definition ID as the second argument to prepare.py when creating the project. For the isolated resume store, use a completed child ID from a known resume-order run.
+
+```bash
+definition=$(centurion --database "$CENTURION_DATABASE" --daemon join --json run show "$CHILD_ID" |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["definition_id"])')
+python3 examples/conformance/prepare.py "$DEMO/project" "$definition"
+```
+
+Continue with the same serve, bind and discovery steps. Select verification as the owner. In a partial run, the parent and catalog match. Choose **holds / pricing** to see the unhandled reserve failure. The reservation model deliberately omits the declined edge from pending to error. Adding this edge makes the failure path reachable. Expand **Transition coverage** to see which declared paths the retained runs exercised. The example includes a cancellation edge that normal and partial runs leave uncovered.

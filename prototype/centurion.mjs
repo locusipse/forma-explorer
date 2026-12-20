@@ -33,6 +33,7 @@ function history(id) {
     .map((line) => JSON.parse(line));
 }
 export const hasChildren = (mapping) =>
+  mapping.stateMachine?.groups?.length ||
   mapping.group ||
   mapping.bindings?.some((r) => ["group", "alt", "loop"].includes(r.type));
 export function snapshot(run, mapping, runs) {
@@ -50,22 +51,23 @@ export function snapshot(run, mapping, runs) {
         .map((r) => ({ run: r, history: history(r.id) }))
     : [];
   const data = extract(run, events, mapping, children);
-  const answered = data.events.filter(
-    (e) => e.type === "interaction.answered" && e.interaction,
+  const streams = [{ ...data.run, events: data.events }, ...data.children];
+  const answered = streams.flatMap((stream) =>
+    stream.events
+      .filter((e) => e.type === "interaction.answered" && e.interaction)
+      .map((event) => ({ event, id: stream.id })),
   );
   if (answered.length) {
     const decisions = new Map(
       interactions("answered")
         .filter(
           (i) =>
-            i.run_id === run.id &&
-            i.type === "approval" &&
-            ["approve", "reject"].includes(i.response),
+            i.type === "approval" && ["approve", "reject"].includes(i.response),
         )
-        .map((i) => [i.id, i.response]),
+        .map((i) => [JSON.stringify([i.run_id, i.id]), i.response]),
     );
-    for (const event of answered)
-      event.decision = decisions.get(event.interaction);
+    for (const { event, id } of answered)
+      event.decision = decisions.get(JSON.stringify([id, event.interaction]));
   }
   return data;
 }

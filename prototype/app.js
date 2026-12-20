@@ -368,12 +368,28 @@ export function mountApp(
       item.scrollIntoView({ block: "nearest" });
   }
   function renderRun(sheet, data) {
-    if (sheet.machine) return drawMachine($("content"), g, sheet, data);
+    if (sheet.machine)
+      return drawMachine(
+        $("content"),
+        g,
+        sheet,
+        data,
+        new Map([...discovered, ...runs]),
+      );
     if (sheet.derived) drawExecution($("content"), g, s.diagram, sheet, data);
     else $("content").innerHTML = comparison(g, sheet, data);
   }
   let pendingIndex;
   const discovered = new Map();
+  function machineCursors() {
+    return JSON.stringify(
+      [...discovered.values()].map(({ run, children, mapping }) => [
+        run,
+        mapping.stateMachine,
+        children?.map((c) => [c.id, c.definitionId, c.status, c.last]),
+      ]),
+    );
+  }
   async function discover() {
     const slot = $("runlist");
     if (!slot) return;
@@ -391,6 +407,7 @@ export function mountApp(
     if (signal.aborted || slot !== $("runlist")) return;
     const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
     if (!Array.isArray(index?.runs)) return;
+    const previousIndex = sheet?.machine ? machineCursors() : "";
     const prior = discovered.get(s.run);
     discovered.clear();
     const findings = new Map();
@@ -400,8 +417,8 @@ export function mountApp(
         if (sheet.machine)
           findings.set(
             data.run.id,
-            comparison.issues.length
-              ? [...new Set(comparison.issues.map((i) => i.issue))].join(", ")
+            comparison.findings.length
+              ? [...new Set(comparison.findings.map((i) => i.issue))].join(", ")
               : comparison.live
                 ? "Matches so far"
                 : "Run matches",
@@ -411,16 +428,19 @@ export function mountApp(
         continue;
       }
     }
-    const latest = discovered.get(s.run);
+    const latest = (sheet?.machine && runs.get(s.run)) || discovered.get(s.run);
     if (
       latest &&
-      !runs.has(s.run) &&
-      JSON.stringify(prior) !== JSON.stringify(latest) &&
-      (!(sheet.derived || sheet.machine) ||
-        !prior ||
-        prior.run.last !== latest.run.last ||
-        JSON.stringify(prior.children) !== JSON.stringify(latest.children) ||
-        prior.run.status !== latest.run.status)
+      (sheet?.machine
+        ? previousIndex !== machineCursors()
+        : !runs.has(s.run) &&
+          JSON.stringify(prior) !== JSON.stringify(latest) &&
+          (!sheet.derived ||
+            !prior ||
+            prior.run.last !== latest.run.last ||
+            JSON.stringify(prior.children) !==
+              JSON.stringify(latest.children) ||
+            prior.run.status !== latest.run.status))
     ) {
       const content = $("content");
       const scroll = content.scrollTop;
