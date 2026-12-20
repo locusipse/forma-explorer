@@ -57,6 +57,12 @@ Use slash-separated command paths. For instance, `route/review/assess` identifie
 
 Each path needs observable evidence. The comparison cannot prove the business condition evaluated correctly. Unknown or conflicting paths, iteration gaps, interleaving and out-of-range counts require review. A loop exit needs a later command or successful completion. A body that produces no observable events cannot establish its iteration count. Distinct iteration keys separate loop iterations from retries of an activity.
 
+## Parallel checks inside a conditional loop
+
+The [combined example](examples/combined/README.md) declares a loop over order lines, a choice inside the loop and a parallel group in the verification case. A successful line is recorded after its selected path. A failure or cancellation prevents finalization.
+
+In the parent history, `lines/3/route/verify/checks` identifies the group for the third iteration. The first iteration uses `lines/1/route/verify/checks`. Both groups reuse the child item keys `catalog` and `pricing`. Each child history starts a fresh command namespace. Explorer resolves the child using its parent run, full group key and item. Expand the iteration and use **View history** to jump to that child. The collapsed row shows the chosen path and each branch outcome.
+
 ## Available evidence
 
 - Centurion Explorer's `src/prototype.ts` reads `run.get` and follows `run.follow` from a sequence cursor. It checks completeness against the last event sequence. Use raw events before the stage projection. The stage view groups retries and loses intermediate detail.

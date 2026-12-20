@@ -286,10 +286,15 @@ function structured(
   { mapping, events, children = [], run },
   { messages, parallel },
 ) {
-  const byParent = new Map();
+  const byParent = new Map(),
+    byGroup = new Map();
   for (const child of children) {
     if (!byParent.has(child.parent)) byParent.set(child.parent, []);
     byParent.get(child.parent).push(child);
+    if (!byGroup.has(child.parent)) byGroup.set(child.parent, new Map());
+    const groups = byGroup.get(child.parent);
+    if (!groups.has(child.group)) groups.set(child.group, new Map());
+    groups.get(child.group).set(child.item, child);
   }
   function group(parent, key, rules, authored, depth, scope) {
     if (
@@ -317,9 +322,10 @@ function structured(
       rules = pairs.map(([call]) => bindings.get(call.id));
     }
     const family = byParent.get(parent?.id) ?? [];
-    const direct = scope ? family.filter((c) => c.group === key) : family;
+    const items = byGroup.get(parent?.id)?.get(key);
+    const childCount = scope ? (items?.size ?? 0) : family.length;
     const branches = rules.map((rule, i) => {
-      const child = direct.find((c) => c.group === key && c.item === rule.item);
+      const child = items?.get(rule.item);
       const pair = pairs?.[i] ?? [
         { kind: "call", id: rule.item },
         { kind: "reply", id: "reply:" + rule.item, replyTo: rule.item },
@@ -388,7 +394,7 @@ function structured(
       end.key === key &&
       Number.isInteger(start.concurrency) &&
       start.concurrency > 1 &&
-      [start.count, end.count, end.succeeded, direct.length].every(
+      [start.count, end.count, end.succeeded, childCount].every(
         (n) => n === branches.length,
       );
     const matched = branches.filter((b) => b.ok).length;
@@ -493,7 +499,11 @@ function structured(
       : [];
     return {
       iterations,
-      issue,
+      issue:
+        issue ||
+        (iterations.some((r, i) => !r.ok && i < iterations.length - 1)
+          ? "Iteration advanced before completion"
+          : ""),
       min,
       max,
       ok: advanced && !issue && iterations.every((r) => r.ok),

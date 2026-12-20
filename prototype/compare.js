@@ -194,6 +194,16 @@ export const comparisonStyles = `
 .iteration-list summary{cursor:pointer;line-height:1.7;font-size:12px}
 .iteration-list summary b{display:inline-block;border-radius:50%;background:#e4e7fd;color:#48409b;text-align:center;min-width:22px;margin-right:8px}
 .iteration-list>details[open]{background:white}
+.iteration-list summary strong{color:#30425c}
+.iteration-outcomes:not(:empty){display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0 15px}
+.iteration-outcomes>span:is(.matched,.failed,.review,.progress){font-size:11px;padding:3px 7px}
+.nested-results .child-history{font-size:12px;color:var(--accent);padding:4px 8px;border-radius:6px;background:#eeebff}
+.nested-results .child-history:hover{background:#dfd8ff}
+@container(max-width:670px){
+.mixed .ordered-flow{padding:6px}
+.mixed .ordered-flow>li,.mixed .path-cases>section,.mixed .iteration-list details,.mixed .auth-control>section{padding:6px}
+.mixed .nested-results{grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr))}
+}
 .observed-flow .step-status{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
 .observed-flow .nested-results{margin-top:10px}
 .observed-flow .step-evidence{display:block;margin-top:10px;color:var(--dim);font-size:12px}
@@ -230,7 +240,7 @@ function nestedList(group) {
       const id = b.messages[0].id;
       const name = id === b.rule.item ? id : id + " → " + b.rule.item;
       const elapsed = b.observed[1]?.elapsed;
-      return `<section class="${b.ordered ? "has-steps" : ""}"><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key ?? "Sequence")}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${b.ordered ? observedSteps(b.ordered) : nestedList(b.nested)}</section>`;
+      return `<section class="${b.ordered ? "has-steps" : ""}"><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key ?? "Sequence")}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${b.child ? `<button class="child-history" data-act="child-history" data-child="${esc(b.child.id)}" aria-label="View history for ${esc(b.child.group)} / ${esc(b.child.item)}">View history</button>` : ""}${b.ordered ? observedSteps(b.ordered) : nestedList(b.nested)}</section>`;
     })
     .join("")}</div>`;
 }
@@ -323,6 +333,26 @@ function fork(
  ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
 }
 
+// Keep the chosen route and its individual child outcomes visible even
+// when a long sequence has every iteration collapsed.
+function iterationOverview(iteration) {
+  const selected = iteration.steps.flatMap(
+    (s) => s.path?.paths?.filter((c) => c.taken) ?? [],
+  );
+  const branches = [
+    ...iteration.steps,
+    ...selected.flatMap((c) => c.result.steps),
+  ].flatMap((s) => s.nested?.branches ?? []);
+  if (!selected.length && !branches.length)
+    return iteration.steps
+      .map((s) => esc(s.rule.key) + " · " + esc(s.status))
+      .join(" &nbsp;→&nbsp; ");
+  const route = selected.map((c) => esc(c.id)).join(" / ") || "Parallel";
+  const status = iteration.ok
+    ? "Matched"
+    : (iteration.steps.find((s) => !s.ok)?.status ?? "Review");
+  return `<strong>${route}</strong> · ${esc(status)}<span class="iteration-outcomes">${branches.map((b) => `<span class="${tone(b.child, b.ok)}">${esc(b.rule.item)} · ${esc(statusOf(b.child, b.ok))}</span>`).join("")}</span>`;
+}
 function pathEvidence(step) {
   const { path, local, status } = step;
   if (!path) return "";
@@ -338,9 +368,7 @@ function pathEvidence(step) {
   return `<div class="iteration-list"><b>${summary}</b>${path.iterations
     .map((iteration, i) => {
       const events = iteration.steps.flatMap((s) => s.local);
-      const summary = iteration.steps
-        .map((s) => esc(s.rule.key) + " · " + esc(s.status))
-        .join(" &nbsp;→&nbsp; ");
+      const summary = iterationOverview(iteration);
       return `<details data-run="iteration-${esc(events[0]?.id ?? String(i))}"><summary><b>${i + 1}</b><span>${summary}</span></summary>${observedSteps(iteration)}</details>`;
     })
     .join("")}</div>`;

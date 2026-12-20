@@ -1243,6 +1243,17 @@ export function mountApp(
           relationships(g, graph.projection) +
           "</div>",
       );
+    if (a === "child-history") {
+      const history = [...$("content").querySelectorAll(".trace-events")].find(
+        (el) => el.dataset.run === b.dataset.child,
+      );
+      if (history) {
+        history.open = true;
+        history.querySelector("summary").focus({ preventScroll: true });
+        history.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     if (a === "import-run") return $("runfile").click();
     if (a === "clear-run") return go({ ...s, run: undefined }, true);
     if (a === "participant") return go({ ...s, sel: idx, tab: "Details" });
