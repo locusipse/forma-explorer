@@ -1,4 +1,17 @@
-import { createNavigation, hierarchy } from "@locusipse/ui-framework";
+import {
+  columnsFor,
+  dependencyPath,
+  threadGroups,
+  mapGroups,
+  lanes,
+} from "./analysis.js";
+import {
+  analysisStyles,
+  impactPanel,
+  pathBar,
+  paintBands,
+} from "./analysis-ui.js";
+import { choice, createNavigation, hierarchy } from "@locusipse/ui-framework";
 import { isRecord, isMap, route as encode, decode } from "./routes.js";
 import { overview, styles } from "./overview.js";
 import { backend, layoutNetwork } from "./backend.js";
@@ -45,10 +58,13 @@ export function mountApp(
   const workspace = createWorkspace(host, {
     standalone,
     route,
-    accent: styles + ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
+    accent:
+      styles +
+      analysisStyles +
+      ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
-  const { load, detail } = backend(api, signal);
+  const { load, detail, query } = backend(api, signal);
   let timer;
   const modal = $("modal"),
     app = $("app");
@@ -90,8 +106,7 @@ export function mountApp(
     if (value?.mobile === mobile) insHide = !!value.insHide;
     const next = decode(g, base, url);
     if (
-      isMap(next) &&
-      next.view !== "Network" &&
+      next.view === "Neighbors" &&
       !project(g, next).nodes.some((v) => v.idx === next.sel)
     ) {
       next.view = "Neighbors";
@@ -102,6 +117,8 @@ export function mountApp(
   }
   function go(next, reset = false, restore = null) {
     if (!restore && s) nav.flush();
+    if (next.view === "Map" && g.nodes[next.focus])
+      openGroups.add(g.nodes[next.focus].id);
     const old = s;
     const redraw =
       reset ||
@@ -119,9 +136,15 @@ export function mountApp(
     if (
       !restore &&
       n &&
-      (!old || old.sel !== s.sel || !isMap(old) || s.view === "Neighbors")
+      (!old ||
+        old.sel !== s.sel ||
+        !isMap(old) ||
+        s.view === "Neighbors" ||
+        (!redraw && s.tab === "Details"))
     )
       insHide = false;
+    if (!restore && mobile && ["Map", "Thread"].includes(s.view) && redraw)
+      insHide = true;
     app.className = "forma";
     if (standalone)
       document.title = (n?.name || s.view) + " · " + g.name + " · Forma";
@@ -136,6 +159,7 @@ export function mountApp(
       $("content").scrollTop = restore?.scroll || 0;
     } else {
       highlight();
+      updatePath();
       if (canvas && old.sel !== s.sel) reveal();
     }
     nav.write(encode(g, s), !restore && !!old);
@@ -176,7 +200,12 @@ export function mountApp(
                 icon("ChevronRight", 13) +
                 (v === n
                   ? "<b>" + esc(v.label) + "</b>"
-                  : btn("focus:" + v.idx, v.label)),
+                  : btn(
+                      g.tree.children(v.id).length
+                        ? "drill:" + v.idx
+                        : "focus:" + v.idx,
+                      v.label,
+                    )),
             )
             .join("")
         : icon("ChevronRight", 13) + "<b>" + s.view + "</b>") +
@@ -248,6 +277,15 @@ export function mountApp(
         "Product overview",
         active(s.view === "Overview"),
       ) +
+      (g.tree.children().length
+        ? row(
+            "drill:-1",
+            "Layers",
+            "Architecture map",
+            "",
+            active(s.view === "Map"),
+          )
+        : "") +
       row("view:Guide", "BookOpen", "Guide", "", active(s.view === "Guide")) +
       label("Architecture") +
       tree +
@@ -273,27 +311,121 @@ export function mountApp(
   function top() {
     const items = [
       ["Overview", "Boxes"],
+      ...(g.tree.children().length ? [["Map", "Layers"]] : []),
       ...(n ? [["Neighbors", "Waypoints"]] : []),
       ...(g.nodes.length ? [["Network", "Network"]] : []),
       ...(g.features.length ? [["Thread", "Route"]] : []),
       ["Guide", "BookOpen"],
     ];
     const heading =
-      s.view === "Neighbors"
-        ? g.nodes[s.focus].name
-        : s.view === "Thread"
-          ? g.nodes[s.feature].label
-          : g.name;
-    const sub =
-      s.view === "Thread"
-        ? "Feature dependencies"
+      s.view === "Map"
+        ? g.nodes[s.focus]?.name || g.name
         : s.view === "Neighbors"
-          ? "Direct relationships"
-          : s.view === "Guide"
-            ? "Product documentation"
-            : g.nodes.length + " nodes · " + g.edges.length + " relationships";
+          ? g.nodes[s.focus].name
+          : s.view === "Thread"
+            ? g.nodes[s.feature].label
+            : g.name;
+    const sub =
+      s.view === "Map"
+        ? "Architecture · " +
+          g.tree.children(g.nodes[s.focus]?.id).length +
+          " at this level"
+        : s.view === "Thread"
+          ? "Feature dependencies"
+          : s.view === "Neighbors"
+            ? "Direct relationships"
+            : s.view === "Guide"
+              ? "Product documentation"
+              : g.nodes.length +
+                " nodes · " +
+                g.edges.length +
+                " relationships";
     $("head").innerHTML =
       `<div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${""}${space}</div><div class=subtitle>${esc(sub)}</div><nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}</nav>`;
+
+    $("head")
+      .querySelector(".views .active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (s.view === "Thread") {
+      $("head").insertAdjacentHTML(
+        "beforeend",
+        '<div class="scopebar" id="scope"></div><div class="routebar" id="path"></div>',
+      );
+      $("scope").append(
+        choice(
+          "Feature",
+          g.features.map((v) => ({ id: v.id, title: v.name })),
+          g.nodes[s.feature].id,
+          (id) => trace(g.byId.get(id).idx),
+        ),
+      );
+    }
+    if (s.view === "Map") {
+      const scope = g.nodes[s.focus];
+      const controls =
+        (scope
+          ? btn("drill:" + scope.parentIdx, "Up one level", "ArrowUp")
+          : "") +
+        (n && n !== scope && g.tree.children(n.id).length
+          ? btn("drill:" + n.idx, "Open " + n.label, "Layers")
+          : "");
+      if (controls)
+        $("head").insertAdjacentHTML(
+          "beforeend",
+          '<div class="scopebar">' + controls + "</div>",
+        );
+    }
+  }
+  function updatePath() {
+    if (!$("path") || !graph?.members || !n) return;
+    const feature = g.nodes[s.feature];
+    const path = dependencyPath(g, feature, n, graph.members);
+    $("path").innerHTML =
+      n === feature
+        ? ""
+        : !graph.members.has(n.id)
+          ? "Owning system · " + esc(n.name)
+          : pathBar(path);
+    $("path").scrollLeft = $("path").scrollWidth;
+    if (path.length > 1) {
+      $("selected").textContent += path
+        .slice(1)
+        .map(
+          (v, i) =>
+            'path[data-from="' +
+            path[i].idx +
+            '"][data-to="' +
+            v.idx +
+            '"]{stroke:var(--accent);stroke-width:3}',
+        )
+        .join("");
+    }
+    if (path.length > 1)
+      $("selected").textContent += path
+        .slice(0, -1)
+        .map(
+          (v) =>
+            '.card[data-id="' +
+            v.idx +
+            '"]{border:2px solid var(--accent);background:var(--pale)}',
+        )
+        .join("");
+  }
+  function drill(idx) {
+    go({ ...base(0), view: "Map", sel: idx, focus: idx }, true);
+  }
+  function trace(idx, sel = idx) {
+    go(
+      {
+        ...s,
+        view: "Thread",
+        sel,
+        feature: idx,
+        tab: "Details",
+        notice: undefined,
+      },
+      true,
+    );
   }
   function pick(idx, focus = false) {
     const a = { ...s, sel: idx, tab: "Details", notice: undefined };
@@ -311,7 +443,7 @@ export function mountApp(
     $("content").className = "";
     $("content").replaceChildren();
     highlight();
-    if (!n) {
+    if (!isMap(s)) {
       const home = s.view === "Overview";
       if (home) {
         $("content").className = "home";
@@ -356,9 +488,47 @@ export function mountApp(
       }
       if (signal.aborted || id !== drawId) return;
     }
-    graph = project(g, s);
+    if (s.view === "Map" || s.view === "Thread") {
+      const thread = s.view === "Thread",
+        scope = g.nodes[s.focus],
+        feature = g.nodes[s.feature];
+      viewPos = cam;
+      $("content").textContent = thread
+        ? "Tracing feature…"
+        : "Opening architecture…";
+      try {
+        const answer = thread
+          ? await query("thread", feature.id)
+          : scope
+            ? await query("neighbours", scope.id)
+            : null;
+        if (id !== drawId || signal.aborted) return;
+        const { groups, ids } = thread
+          ? threadGroups(g, feature, answer)
+          : { groups: mapGroups(g, scope, answer) };
+        graph = lanes(g, groups, $("content").clientWidth);
+        graph.members = ids;
+
+        if (!graph.nodes.length) throw Error("Empty view");
+        if (n && !graph.nodes.some((v) => v.idx === s.sel)) {
+          return go(
+            { ...s, sel: thread ? s.feature : s.focus, tab: "Details" },
+            true,
+            {},
+          );
+        }
+        updatePath();
+      } catch {
+        if (id === drawId && !signal.aborted)
+          $("content").innerHTML =
+            "<div class=load-state role=alert>Could not load this view. " +
+            btn("retry", "Retry", "Activity", "border") +
+            "</div>";
+        return;
+      }
+    } else graph = project(g, s);
     $("content").innerHTML =
-      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${tool("center", "Focus", "Center selection")}</div><div class=legend>${graph.nodes.length} ${graph.nodes.length === 1 ? "node" : "nodes"}</div>`;
+      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${n ? tool("center", "Focus", "Center selection") : ""}</div><div class=legend>${graph.nodes.length} ${graph.nodes.length === 1 ? "node" : "nodes"}</div>`;
     canvas = $("surface");
     graph.cull = true;
     graph.initial =
@@ -381,6 +551,7 @@ export function mountApp(
       },
       kindIcon,
     );
+    if (graph.bands) paintBands(canvas, graph.bands);
     pos(graph.initial);
     storeCamera();
     let cw = canvas.clientWidth,
@@ -391,6 +562,10 @@ export function mountApp(
         b = canvas.clientHeight;
       if (!a || !b) return;
       if (cw !== a || ch !== b) {
+        if (graph.bands && columnsFor(cw) !== columnsFor(a)) {
+          draw();
+          return;
+        }
         pos({
           ...viewPos,
           x: viewPos.x + (a - cw) / 2,
@@ -403,11 +578,23 @@ export function mountApp(
     observer.observe(canvas);
   }
   function fit() {
-    const ns = graph.nodes,
-      l = Math.min(...ns.map((v) => v.x)),
-      t = Math.min(...ns.map((v) => v.y)),
-      r = Math.max(...ns.map((v) => v.x)) + w,
-      b = Math.max(...ns.map((v) => v.y)) + h;
+    let l = Infinity,
+      r = -Infinity,
+      t = Infinity,
+      b = -Infinity;
+    function include(x, y) {
+      l = Math.min(l, x);
+      r = Math.max(r, x);
+      t = Math.min(t, y);
+      b = Math.max(b, y);
+    }
+    for (const v of graph.nodes) {
+      include(v.x, v.y);
+      include(v.x + w, v.y + h);
+    }
+    for (const band of graph.bands || []) include(band.x, band.y);
+    for (const edge of graph.edges)
+      for (const point of edge.points || []) include(point.x, point.y);
     const zoom = Math.max(
       0.05,
       Math.min(
@@ -438,6 +625,7 @@ export function mountApp(
     });
   }
   function reveal(force = false) {
+    if (!n) return;
     const v = graph?.nodes.find((v) => v.idx === n.idx);
     if (!v) return;
     const { zoom: z, x, y } = viewPos;
@@ -458,7 +646,12 @@ export function mountApp(
     }
   }
   function tabs() {
-    return ["Details", n.text ? "Notes" : "Contract", "JSON"];
+    return [
+      "Details",
+      ...(!isRecord(n) && n.kind !== "feature" ? ["Impact"] : []),
+      n.text ? "Notes" : "Contract",
+      "JSON",
+    ];
   }
   function docFor() {
     return s.tab === "JSON"
@@ -496,6 +689,24 @@ export function mountApp(
     }
 
     const b = workspace.inspect(n, tabs, s, kindIcon);
+    if (s.tab === "Impact") {
+      b.innerHTML =
+        "<p class=load-state role=status>Finding dependent features…</p>";
+      try {
+        const result = await query("dependents", n.id);
+        if (signal.aborted || id !== inspectId) return;
+        b.innerHTML = impactPanel(g, n, result, kindIcon);
+      } catch {
+        if (id === inspectId && !signal.aborted)
+          b.innerHTML = btn(
+            "retry-detail",
+            "Retry impact",
+            "Activity",
+            "border",
+          );
+      }
+      return;
+    }
     if (["JSON", "Notes", "Input"].includes(s.tab))
       return reader(b, ...docFor());
     if (s.tab === "Contract") {
@@ -593,13 +804,19 @@ export function mountApp(
       (n.source.intent
         ? "<p class=intent>" + esc(n.source.intent) + "</p>"
         : "") +
+      (g.tree.children(n.id).length && !(s.view === "Map" && s.focus === s.sel)
+        ? btn("drill:" + n.idx, "Open architecture", "Layers", "primary wide")
+        : "") +
+      (tabs().includes("Impact")
+        ? btn("tab:Impact", "Show affected features", "Route", "border wide")
+        : "") +
       (n.text
         ? btn("tab:Notes", "Read notes", "FileText", "border wide")
         : "") +
       (s.view !== "Neighbors" || s.focus !== s.sel
         ? btn("focus:" + n.idx, "Explore neighbors", "Focus", "primary wide")
         : "") +
-      (n.kind === "feature" && s.view !== "Thread"
+      (n.kind === "feature" && (s.view !== "Thread" || n.idx !== s.feature)
         ? btn("thread:" + n.idx, "Trace feature", "Route", "border wide")
         : "") +
       field(
@@ -813,6 +1030,14 @@ export function mountApp(
       }
       return;
     }
+    if (a === "drill") {
+      dismiss();
+      return drill(idx);
+    }
+    if (a === "trace") {
+      dismiss();
+      return trace(idx, s.sel);
+    }
     if (a === "jump") return pick(Number(v.split(",")[1]), true);
     if (a === "tab") {
       go({ ...s, tab: v });
@@ -822,7 +1047,13 @@ export function mountApp(
       dismiss();
       if (v === "Overview" || v === "Guide")
         return go({ ...base(0), view: v }, true);
+      if (v === "Map") {
+        if (s.view === "Map") return;
+        if (!n || isRecord(n)) return drill(-1);
+        return drill(g.tree.children(n.id).length ? n.idx : n.parentIdx);
+      }
       const q = { ...s, view: v, notice: undefined };
+      if (v === "Network" && !n) q.sel = base(0).sel;
       if (v === "Neighbors") q.focus = s.sel;
       if (v === "Thread") {
         q.sel = n?.kind === "feature" ? n.idx : s.feature;
@@ -833,10 +1064,7 @@ export function mountApp(
     }
     if (a === "thread") {
       dismiss();
-      return go(
-        { ...s, view: "Thread", sel: idx, feature: idx, tab: "Details" },
-        true,
-      );
+      return trace(idx);
     }
     if (a === "focus" || a === "pick") {
       dismiss();

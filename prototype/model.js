@@ -1,3 +1,4 @@
+import { routeRows } from "@locusipse/ui-framework";
 export function createModel() {
   const sets = [];
   function ingest(data) {
@@ -22,6 +23,9 @@ export function createModel() {
           g[key].get(edge[key]).push(edge);
         }
       }
+      g.systems = new Map(
+        g.nodes.filter((v) => v.kind === "system").map((v) => [v.name, v]),
+      );
       g.features = g.nodes.filter((n) => n.kind === "feature");
     }
   }
@@ -42,10 +46,10 @@ export function createModel() {
 
     if (s.view === "Network")
       return {
-        nodes: all.map((n) => ({ ...n, x: n.x * 1.45, y: n.y * 1.18 })),
-        edges: g.edges,
+        nodes: all,
+        edges: g.networkEdges,
       };
-    const center = all[s.view === "Thread" ? s.feature : s.focus];
+    const center = all[s.focus];
     const rows = [[center]],
       used = new Set([center.id]);
     let edges = [];
@@ -64,21 +68,6 @@ export function createModel() {
       }
       rows.unshift(before);
       rows.push(after);
-    } else {
-      for (let j = 0; j < rows.length; j++) {
-        const next = [];
-        for (const node of rows[j])
-          for (const e of (g.from.get(node.id) || []).filter(
-            (x) => x.kind === "requires",
-          )) {
-            edges.push(e);
-            if (!used.has(e.to)) {
-              next.push(all[g.byId.get(e.to).idx]);
-              used.add(e.to);
-            }
-          }
-        if (next.length) rows.push(next);
-      }
     }
     const positions = rows.flatMap((row, i) =>
       row.map((n, j) => ({
@@ -87,7 +76,7 @@ export function createModel() {
         y: i * 156,
       })),
     );
-    return { nodes: positions, edges };
+    return routeRows(positions, edges);
   }
 
   return { sets, ingest, project, base };

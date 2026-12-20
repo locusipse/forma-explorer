@@ -13,3 +13,11 @@ Standalone links use stable product and node IDs. Explicit links take precedence
 Overview requests the graph and product guide. Node details load on selection and are cached for the graph revision. The network layout runs on first use. Polls read the graph every two seconds and update evaluation summaries even when its structural hash is unchanged.
 
 Run `npm --prefix prototype test` from the repository root to rebuild the prototype and run its fixture tests. For a live check, serve both example projects on separate ports. In Lending Desk search for `catalog.search.ranking`, open JSON, switch to Network and go Back. In Game Engine open the move-entity thread, zoom and reload.
+
+## Architecture, threads and impact
+
+Open **Architecture map** for the top-level systems and external dependencies. Select a card to inspect it. **Open architecture** descends one level, showing its children alongside the scope's incoming and outgoing dependencies. **Up one level** and the breadcrumb return to an enclosing scope. Use **Network** for the whole project.
+
+Choose a feature in **Thread** to see the components Forma reports, grouped by level with their owning systems. Select a component for a clickable shortest path along recorded requirements. The **Impact** tab lists direct callers and the features returned by Forma's dependents query. Select a feature to open its thread with the original component highlighted. Back restores the Impact tab. A missing path is shown explicitly. Owning systems added for context do not imply a dependency.
+
+For a live check on Lending Desk, open lending, select loans, open Impact and follow borrow-a-book. Select catalog.model to trace through loans and catalog.search. On Game Engine, switch among all four features and check that the lanes wrap on narrow screens.
