@@ -1,6 +1,6 @@
 import { esc } from "@locusipse/ui-framework";
 import { sequence } from "./authored.js";
-import { compare } from "./observation.js";
+import { active, compare } from "./observation.js";
 
 const seconds = (ms) =>
   Number.isFinite(ms)
@@ -66,7 +66,7 @@ export function comparison(g, sheet, data) {
   const seen = new Set(observed.map((o) => o.message.id));
   const missing = messages.filter((m) => !seen.has(m.id));
   const notes = [
-    missing.length
+    missing.length && !active(run)
       ? "No observation for " + missing.map((m) => m.id).join(", ")
       : "",
     other.length
@@ -99,6 +99,11 @@ export function comparison(g, sheet, data) {
     " / " +
     messages.length +
     " messages matched</strong></div>" +
+    (active(run)
+      ? '<p class="progress">In progress · ' +
+        esc(run.status.replaceAll("_", " ")) +
+        "</p>"
+      : "") +
     (notes.length
       ? '<p class="review">' + esc(notes.join(" · ")) + "</p>"
       : "") +
@@ -115,7 +120,9 @@ export function comparison(g, sheet, data) {
     ) +
     "</div>" +
     '<p class="trace-note">Observed arrows use mapped command keys. Event numbers follow the run history. Elapsed times come from event timestamps.</p>' +
-    '<details class="trace-events"><summary>Run history · ' +
+    '<details class="trace-events" data-run="' +
+    esc(run.id) +
+    '"><summary>Run history · ' +
     events.length +
     " events</summary><p>Run <code>" +
     esc(run.id) +
@@ -152,50 +159,103 @@ export const comparisonStyles = `
 .tracks{font-size:13px;padding:15px 18px 4px;background:white;border:1px solid var(--line);border-radius:12px}
 .track{display:grid;grid-template-columns:minmax(0,20%) 1fr 65px;align-items:center;gap:10px;margin:13px 0;font-variant-numeric:tabular-nums;text-align:right}
 .track b{text-align:left;overflow-wrap:anywhere}
-.track div{position:relative;height:10px;background:#f0f1f8;border-radius:6px}
+.track div:not(.runtime){position:relative;height:10px;background:#f0f1f8;border-radius:6px}
 .track span,.track i{position:absolute;background:var(--accent);height:100%;border-radius:6px}
 .track i{width:5px;height:18px;top:-4px;background:#ed9220;outline:2px solid white}
 .outcomes{padding:22px 16px 6px;font-size:13px;line-height:1.6}
 .outcomes p{margin:10px 0 0}.fork .trace-column h3{overflow-wrap:anywhere}.fork .trace-column .message{min-height:39px}
 .fork .trace-column .timeline{padding-bottom:14px}
+
+.trace-comparison .progress{color:#4148ad;background:#edeeff;border-radius:8px;padding:7px 11px;font-size:13px}
+.trace-comparison .failed{color:#a02b43;background:#ffe8ed;border-radius:8px;padding:7px 11px;font-size:13px}
+.track .running{background:repeating-linear-gradient(120deg,#6355cc 0 7px,#857ade 7px 13px)}
+.track .stopped{background:#8995aa}
+.track .trace-failed{background:#cc425e}
+.fork .track{grid-template-columns:minmax(82px,22%) 1fr minmax(76px,18%);font-size:12px}
+.track small{font-size:11px;display:block;color:var(--dim)}
+.track.nested b{padding-left:12px;border-left:2px solid #dbd6fa;color:#6657b5}
+.fork .outcomes{padding:16px}
+.fork .outcomes ul{padding-left:18px;margin:8px 0 0}
+.fork .outcomes li{overflow-wrap:anywhere}
 @container(max-width:670px){.trace-pair{flex-direction:column}.trace-column{flex:auto}}
 `;
 function evidence(run) {
-  return `<details class="trace-events"><summary>${esc(run.item ?? "Parent")} · ${esc(run.status)} · ${run.events.length} events</summary><p>Run <code>${esc(run.id)}</code></p>
+  return `<details class="trace-events" data-run="${esc(run.id)}"><summary>${esc(run.item ? run.group + " / " + run.item : "Parent")} · ${esc(run.status.replaceAll("_", " "))} · ${run.events.length} events</summary><p>Run <code>${esc(run.id)}</code></p>
  <table><thead><tr><th>Event</th><th>Type</th><th>Command</th><th>At</th><th>Attempt ID</th><th>Retry target</th></tr></thead>
  <tbody>${run.events.map((e) => `<tr><td>#${e.seq}</td><td>${esc(e.type)}</td><td>${esc(e.key ?? "—")}</td><td>${esc(e.at)}</td><td>${esc(e.attempt ?? "—")}</td><td>${esc(e.retryAt ?? "—")}</td></tr>`).join("")}</tbody></table></details>`;
+}
+function statusOf(child, ok) {
+  if (!child) return "Not observed";
+  if (active(child)) return child.status.replaceAll("_", " ");
+  if (child.status === "completed") return ok ? "Matched" : "Review";
+  return child.status;
+}
+function tone(child, ok) {
+  return ok
+    ? "matched"
+    : child && active(child)
+      ? "progress"
+      : child?.status === "failed"
+        ? "failed"
+        : "review";
+}
+function nestedList(group) {
+  if (!group) return "";
+  return `<ul>${group.branches.map((b) => `<li>${esc(b.rule.item)} · <b>${esc(statusOf(b.child, b.ok))}</b>${nestedList(b.nested)}</li>`).join("")}</ul>`;
 }
 function fork(
   g,
   sheet,
-  { run, events, children = [] },
+  { run, events, children = [], asOf },
   { branches, matched, joined, ok },
 ) {
   const origin = Date.parse(events[0].at);
-  const duration = Date.parse(events.at(-1).at) - origin;
-  const percent = (e) =>
-    Math.max(
-      0,
-      Math.min(
-        100,
-        (100 * (Date.parse(e.at) - origin)) / Math.max(1, duration),
-      ),
-    );
-  const tracks = branches
-    .map(({ rule, observed, retries }) => {
-      const [start, end] = observed;
-      const bar =
-        start && end
-          ? `<span style="left:${percent(start.event)}%;width:${Math.max(0, percent(end.event) - percent(start.event))}%"></span>`
-          : "";
-      return `<div class="track"><b>${esc(rule.item)}</b><div>${bar}${retries.map((e) => `<i style="left:${percent(e)}%" title="Retry scheduled"></i>`).join("")}</div>${seconds(end?.elapsed)}</div>`;
+  const running = active(run);
+  const until =
+    running && Number.isFinite(Date.parse(asOf))
+      ? Date.parse(asOf)
+      : children.reduce(
+          (end, c) => Math.max(end, Date.parse(c.events.at(-1).at)),
+          Date.parse(events.at(-1).at),
+        );
+  const duration = until - origin;
+  const percent = (ms) =>
+    Math.max(0, Math.min(100, (100 * (ms - origin)) / Math.max(1, duration)));
+  const flat = [];
+  function visit(list, depth = 0) {
+    for (const b of list) {
+      flat.push({ ...b, depth });
+      if (b.nested) visit(b.nested.branches, depth + 1);
+    }
+  }
+  visit(branches);
+  const tracks = flat
+    .map(({ rule, child, observed, retries, ok, depth }) => {
+      const start = observed[0]?.event ?? child?.events[0];
+      const end = observed[1]?.event ?? child?.events.at(-1);
+      const finish = child && active(child) ? until : Date.parse(end?.at);
+      const begin = Date.parse(start?.at);
+      const color = !child
+        ? ""
+        : active(child)
+          ? "running"
+          : child.status === "failed"
+            ? "trace-failed"
+            : child.status === "cancelled"
+              ? "stopped"
+              : "";
+      const bar = start
+        ? `<span class="${color}" style="left:${percent(begin)}%;width:${Math.max(0, percent(finish) - percent(begin))}%"></span>`
+        : "";
+      return `<div class="track ${depth ? "nested" : ""}"><b style="padding-left:${Math.min(depth, 3) * 10}px">${depth ? "↳ " : ""}${esc(rule.item)}</b><div>${bar}${retries.map((e) => `<i style="left:${percent(Date.parse(e.at))}%" title="Retry scheduled"></i>`).join("")}</div><div class="runtime">${esc(statusOf(child, ok))}<small>${start ? seconds(finish - begin) : "—"}</small></div></div>`;
     })
     .join("");
   const rows = branches
-    .map(({ messages, rule, child, ok, other, observed }) => {
+    .map(({ messages, rule, child, ok, other, observed, nested }) => {
       const outcomes =
         child?.events.filter(
           (e) =>
+            e.activity &&
             e.activity === observed[0]?.event.activity &&
             [
               "activity.retry_scheduled",
@@ -206,16 +266,25 @@ function fork(
         ) ?? [];
       return `<div class="trace-pair"><section class="trace-column"><h3>Authored · ${esc(rule.call)}</h3>${sequence(g, { messages })}</section>
  <section class="trace-column"><h3>Observed · ${esc(observed[0]?.event.key ?? child?.item ?? "No child run")}</h3><div class="outcomes">
- <strong class="${ok ? "matched" : "review"}">${ok ? "Matched" : child ? "Review · " + esc(child.status) : "Child missing"}</strong>
+ <strong class="${tone(child, ok)}">${esc(statusOf(child, ok))}</strong>
+ ${nested ? `<p>Group · ${esc(rule.key)} · ${nested.matched} / ${nested.branches.length} matched</p>${nestedList(nested)}` : ""}
+ ${rule.type === "timer" ? observed.map((o) => `<p>#${o.event.seq} · ${esc(o.event.type)}${o.wrongDuration ? " · Duration differs" : ""}</p>`).join("") : ""}
  ${outcomes.map((e, i) => `<p><b>${e.attempt ? "Attempt " + (i + 1) : "Outcome"}</b> · ${e.type === "activity.retry_scheduled" ? "Retry scheduled" + (e.retryAt ? " (+" + (Date.parse(e.retryAt) - Date.parse(e.at)) + " ms)" : "") : esc(e.type.slice(9))} · #${e.seq}</p>`).join("")}
- ${other.length ? "<p>Unmapped events · " + other.map((e) => "#" + e.seq).join(", ") + "</p>" : ""}
+ ${other.length ? "<p>Additional events · " + other.map((e) => "#" + e.seq).join(", ") + "</p>" : ""}
  </div></section></div>`;
     })
     .join("");
-  const count = branches.reduce((n, b) => n + b.retries.length, 0);
-  return `<div class="trace-comparison fork"><div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · v${run.workflow.version} · ${esc(run.status)} · ${seconds(duration)}</div><strong class="${ok ? "matched" : "review"}">${matched} / ${branches.length} branches matched</strong></div>
- <div class="tracks"><strong>Parallel branches · ${joined ? "Joined" : "Review fork and join"} · ${count} ${count === 1 ? "retry" : "retries"}</strong>${tracks}
- <div class="trace-note">Activity schedule to completion · Shared time scale${count ? " · Amber marks a scheduled retry" : ""}</div></div>
+  const count = flat.reduce((n, b) => n + b.retries.length, 0);
+  const state = running
+    ? "In progress"
+    : run.status !== "completed"
+      ? run.status
+      : joined
+        ? "Joined"
+        : "Review fork and join";
+  return `<div class="trace-comparison fork" data-status="${esc(run.status)}"><div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · v${run.workflow.version} · ${esc(run.status.replaceAll("_", " "))} · ${seconds(duration)}${running && asOf ? " · As of " + esc(new Date(asOf).toLocaleTimeString()) : ""}</div><strong class="${tone(run, ok)}">${matched} / ${branches.length} branches matched</strong></div>
+ <div class="tracks"><strong>Parallel branches · ${esc(state)} · ${count} ${count === 1 ? "retry" : "retries"}</strong>${tracks}
+ <div class="trace-note">Shared time scale · Groups span child runs. Commands start at scheduling.${running ? " Stripes indicate outstanding work." : ""}${count ? " Amber marks a scheduled retry." : ""}</div></div>
  ${rows}<p class="trace-note">Event numbers are local to each run. Attempt start times are unavailable.</p>
  ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
 }

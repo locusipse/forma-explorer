@@ -19,7 +19,7 @@ The export uses `centurion run show` and `centurion run history` in JSON mode. F
 
 ## Comparison rules
 
-The run must be settled and its event history contiguous from the first through the last recorded sequence. A graph hash, product, feature, scenario, or workflow source mismatch blocks comparison. The importer keeps execution evidence separate from the graph revision.
+Each run must have contiguous history through its current event cursor. Active runs may have open calls. A completed, failed or cancelled run must end with the corresponding event. A graph hash, product, feature, scenario, or workflow source mismatch blocks comparison. The importer keeps execution evidence separate from the graph revision.
 
 A scheduled timer or activity is a call. A fired timer or a completed activity is its reply. Activity IDs must match. Compare scheduled timer durations against the mapping. Report the elapsed interval between recorded events separately. Engine bookkeeping is context. Other events, including retries and cancellations, remain visible for review. A repeated command, overlapping calls or an incomplete pair cannot silently pass as an ordinary synchronous interaction. Message counts compare positions in order, so an omitted message can affect later positions.
 
@@ -31,11 +31,13 @@ Run the adapter from `prototype/` alongside a local Forma page server. Use a sep
 CENTURION_DATABASE="$DB" node discover-centurion.mjs examples/parallel/mapping.json "$PAGES" --watch
 ```
 
-Omit `CENTURION_DATABASE` for the configured Centurion store. Without `--watch` the adapter writes one snapshot. With it, the CLI lists runs every four seconds. The adapter checks the newest 100 settled roots and publishes up to 20 matching observations in `centurion-runs.json`. The sequence view refreshes its **Centurion run** menu automatically. A new run leaves the current comparison in place. Use file import for older runs. A stopped watcher leaves its last snapshot available.
+Omit `CENTURION_DATABASE` for the configured Centurion store. Without `--watch` the adapter writes one snapshot. With it, the CLI lists runs every second. The adapter checks the newest 100 active or terminal roots and publishes up to 20 matching observations in `centurion-runs.json`. The sequence view refreshes its **Centurion run** menu automatically. A new run leaves the current comparison in place. Use file import for older runs. The browser polls every two seconds while a sequence is open. The adapter re-reads histories when a root or descendant changes status or advances its event cursor. A stopped watcher leaves its last snapshot available. Check the displayed snapshot time on active runs. Imported files remain static.
 
 ## Parallel scenarios
 
-See the [reproducible order verification workflow](examples/parallel/README.md). Author `parallel: true` on the scenario, with one adjacent call/reply pair per branch. Map one parent `group` command and one direct child `item` per call. The adapter checks the root workflow source. Centurion child start events identify the parent, group and item without a source hash. Review worker code separately. The comparison supports one group with one mapped activity per child. Nested groups and extra commands require review.
+See the [reproducible order verification workflow](examples/parallel/README.md). Author `parallel: true` on the scenario, with one adjacent call/reply pair per branch. Map one parent `group` command and one direct child `item` per call. The adapter checks the root workflow source. Centurion child start events identify the parent, group and item without a source hash. Review worker code separately. Each child maps to an activity, a timer or a group. A group has its own command key and bindings. Only top-level calls come from authored messages. Nested expectations come from the mapping. Matching uses parent run ID, group and item together. Histories with missing parents, cycles, duplicate items or event gaps are rejected.
+
+See the [live example](examples/live/README.md) for nested fan-out, failure and cancellation. A striped bar marks outstanding work at the snapshot time. A failed branch can have successful siblings. Cancellation is observed independently for each run. Explorer has read-only access through the filtered index. Use Centurion to issue cancellation.
 
 A clean match requires a concurrent request, a successful join with matching counts and a completed activity for each branch. Child histories have independent event numbers. A scheduled retry stays with its activity and adds no new authored call. The amber marker identifies the scheduling event. The offset is the requested delay to the retry target. Bars measure time from scheduling to completion, including queuing and backoff. Exact execution overlap and attempt start times require additional instrumentation.
 

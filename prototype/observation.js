@@ -84,11 +84,11 @@ export function validate(data) {
   const ids = new Set([run.id]),
     items = new Set();
   for (const c of data.children ?? []) {
-    const key = JSON.stringify([c.group, c.item]);
+    const key = JSON.stringify([c.parent, c.group, c.item]);
     if (
       ![c.id, c.item, c.group].every(text) ||
       ids.has(c.id) ||
-      c.parent !== run.id ||
+      !text(c.parent) ||
       items.has(key)
     )
       throw Error("Invalid or repeated child run.");
@@ -96,18 +96,50 @@ export function validate(data) {
     items.add(key);
     checkHistory(c, c.events);
   }
+  const parents = new Map((data.children ?? []).map((c) => [c.id, c.parent]));
+  const linked = new Set([run.id]);
+  for (const id of parents.keys()) {
+    const path = new Set();
+    let current = id;
+    while (!linked.has(current)) {
+      if (path.has(current) || !parents.has(current))
+        throw Error("Missing or cyclic child ancestry.");
+      path.add(current);
+      current = parents.get(current);
+    }
+    for (const key of path) linked.add(key);
+  }
 }
+const terminal = ["completed", "failed", "cancelled", "nondeterministic"];
+export const active = (run) =>
+  [
+    "pending",
+    "running",
+    "waiting_timer",
+    "waiting_activity",
+    "waiting_children",
+    "waiting_retry",
+    "waiting_user",
+    "runnable",
+    "paused",
+    "suspended",
+    "waiting_signal",
+  ].includes(run.status);
+
 function checkHistory(run, events) {
   if (
     !Array.isArray(events) ||
     events.length !== run.last ||
     events[0]?.type !== "workflow.started" ||
-    events.at(-1)?.type !== "workflow." + run.status ||
-    !["completed", "failed", "cancelled", "nondeterministic"].includes(
-      run.status,
-    )
+    (!active(run) && !terminal.includes(run.status)) ||
+    events
+      .slice(0, -1)
+      .some((e) => terminal.some((t) => e?.type === "workflow." + t)) ||
+    (active(run)
+      ? terminal.some((t) => events.at(-1)?.type === "workflow." + t)
+      : events.at(-1)?.type !== "workflow." + run.status)
   )
-    throw Error("A complete, settled history is required.");
+    throw Error("Expected contiguous history through the current run cursor.");
   const seen = new Set();
   for (const [i, e] of events.entries()) {
     if (
@@ -244,45 +276,83 @@ function linear(run, events, messages, rules) {
   return { messages, observed: aligned, matched, ok, other, retries };
 }
 
-function parallel({ mapping: m, events, children = [], run }, messages) {
-  const { bindings, group } = m;
-  if (
-    !text(group) ||
-    bindings.length * 2 !== messages.length ||
-    new Set(bindings.map((b) => b.item)).size !== bindings.length
-  )
-    throw Error("Each parallel call needs a unique child item.");
-  const branches = messages
-    .filter((v) => v.kind === "call")
-    .map((call) => {
-      const rule = bindings.find((b) => b.call === call.id);
-      if (rule?.type !== "activity" || !text(rule.item) || !text(rule.key))
-        throw Error("Missing parallel activity mapping.");
-      const child = children.find(
-        (c) => c.group === group && c.item === rule.item,
-      );
-      const pair = [call, messages.find((v) => v.replyTo === call.id)];
-      const result = linear(child ?? {}, child?.events ?? [], pair, [rule]);
-      return { ...result, child, rule };
+// Every fan-out has its own item namespace. Only the outer calls are
+// authored messages. Inner commands are explicit runtime expectations.
+function parallel({ mapping, events, children = [], run }, messages) {
+  const byParent = new Map();
+  for (const child of children) {
+    if (!byParent.has(child.parent)) byParent.set(child.parent, []);
+    byParent.get(child.parent).push(child);
+  }
+  function group(parent, key, rules, pairs, depth) {
+    if (
+      depth > 32 ||
+      !text(key) ||
+      !Array.isArray(rules) ||
+      rules.length < 2 ||
+      new Set(rules.map((r) => r.item)).size !== rules.length ||
+      rules.some((r) => !text(r.item) || !text(r.key))
+    )
+      throw Error("Each parallel call needs a unique child item.");
+    const direct = byParent.get(parent?.id) ?? [];
+    const branches = rules.map((rule, i) => {
+      const child = direct.find((c) => c.group === key && c.item === rule.item);
+      const pair = pairs?.[i] ?? [
+        { kind: "call", id: rule.item },
+        { kind: "reply", id: "reply:" + rule.item, replyTo: rule.item },
+      ];
+      if (rule.type === "group") {
+        const nested = group(child, rule.key, rule.bindings, null, depth + 1);
+        return {
+          rule,
+          child,
+          messages: pair,
+          nested,
+          ok: nested.ok,
+          retries: [],
+          observed: [],
+          other: [],
+        };
+      }
+      const result = linear(child ?? {}, child?.events ?? [], pair, [
+        { ...rule, call: pair[0].id },
+      ]);
+      return {
+        ...result,
+        ok: result.ok && !byParent.has(child?.id),
+        child,
+        rule,
+      };
     });
-  const other = events.filter((e) => !incidental.has(e.type));
-  const [start, end] = other;
-  const joined =
-    other.length === 2 &&
-    start.type === "children.requested" &&
-    end.type === "children.resolved" &&
-    start.key === group &&
-    end.key === group &&
-    Number.isInteger(start.concurrency) &&
-    start.concurrency > 1 &&
-    [start.count, end.count, end.succeeded, children.length].every(
-      (n) => n === branches.length,
-    );
-  const matched = branches.filter((b) => b.ok).length;
-  return {
-    branches,
-    matched,
-    joined,
-    ok: joined && run.status === "completed" && matched === branches.length,
-  };
+    const other = (parent?.events ?? []).filter((e) => !incidental.has(e.type));
+    const [start, end] = other;
+    const joined =
+      other.length === 2 &&
+      start.type === "children.requested" &&
+      end.type === "children.resolved" &&
+      start.key === key &&
+      end.key === key &&
+      Number.isInteger(start.concurrency) &&
+      start.concurrency > 1 &&
+      [start.count, end.count, end.succeeded, direct.length].every(
+        (n) => n === branches.length,
+      );
+    const matched = branches.filter((b) => b.ok).length;
+    return {
+      branches,
+      matched,
+      joined,
+      ok:
+        joined && parent?.status === "completed" && matched === branches.length,
+    };
+  }
+  const pairs = messages
+    .filter((v) => v.kind === "call")
+    .map((call) => [call, messages.find((v) => v.replyTo === call.id)]);
+  const rules = pairs.map(([call]) =>
+    mapping.bindings.find((b) => b.call === call.id),
+  );
+  if (rules.length !== mapping.bindings.length || rules.some((r) => !r))
+    throw Error("Missing parallel activity mapping.");
+  return group({ ...run, events }, mapping.group, rules, pairs, 0);
 }

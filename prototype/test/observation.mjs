@@ -283,3 +283,104 @@ test("discovery restores a deep link and skips unrelated graph revisions", async
   await until(() => q(".sequence"));
   assert.match(q("#content").textContent, /Wait for all branches/);
 });
+
+function nestedFixture() {
+  const state = forkFixture();
+  const { data } = state;
+  const branch = data.children[0];
+  branch.events = structuredClone(data.events);
+  branch.last = branch.events.length;
+  const leaves = structuredClone(data.children);
+  leaves[0] = forkFixture().data.children[0];
+  for (const leaf of leaves) {
+    leaf.parent = branch.id;
+    leaf.id = "leaf-" + leaf.item;
+  }
+  data.children.unshift(...leaves);
+  data.mapping.bindings[1] = {
+    type: "group",
+    item: "second",
+    call: "second",
+    key: "verify",
+    bindings: structuredClone(data.mapping.bindings),
+  };
+  return state;
+}
+test("nested groups scope repeated keys by parent and require successful descendants", () => {
+  const { g, sheet, data } = nestedFixture();
+  assert.ok(compare(g, sheet, data).ok);
+  const leaf = data.children[0];
+  leaf.status = "failed";
+  leaf.events.at(-1).type = "workflow.failed";
+  const result = compare(g, sheet, data);
+  assert.equal(result.matched, 1);
+  assert.equal(result.branches[1].nested.matched, 1);
+  assert.equal(result.ok, false);
+  leaf.parent = leaf.id;
+  assert.throws(() => compare(g, sheet, data), /cyclic/);
+});
+test("live cursors permit outstanding children but reject gaps and contradictory terminal events", () => {
+  const { g, sheet, data } = nestedFixture();
+  data.run.status = "waiting_children";
+  assert.throws(() => compare(g, sheet, data));
+  data.events.length = data.run.last = 2;
+  assert.equal(compare(g, sheet, data).ok, false);
+  data.children[0].status = "waiting_retry";
+  data.children[0].events.length = data.children[0].last = 3;
+  assert.equal(compare(g, sheet, data).matched, 1);
+  data.children[0].events[2].seq = 5;
+  assert.throws(() => compare(g, sheet, data));
+});
+test("an open comparison follows child-only changes then cancellation without losing history state", async (t) => {
+  const { graph, data } = nestedFixture();
+  const { q, mount, w, until } = viewer(
+    t,
+    graph,
+    "#ref=" + graph.product.id + "&view=Map&diagram=sequence&run=run-1",
+  );
+  const fetch = w.fetch;
+  let refresh;
+  const later = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms, ...args) => {
+    if (ms === 2000) {
+      refresh = fn;
+      return 0;
+    }
+    return later(fn, ms, ...args);
+  };
+  data.run.status = "waiting_children";
+  data.events.length = data.run.last = 2;
+  const leaf = data.children[0];
+  leaf.status = "waiting_retry";
+  leaf.events.length = leaf.last = 3;
+  w.fetch = async (path) =>
+    path.endsWith("centurion-runs.json")
+      ? { ok: true, json: async () => ({ runs: [structuredClone(data)] }) }
+      : fetch(path);
+  t.after(mount());
+  await until(() => q(".track.running, .track .running") && refresh);
+  q("details").open = true;
+  leaf.status = "failed";
+  leaf.events.push({
+    id: "fail",
+    seq: 4,
+    type: "workflow.failed",
+    at: new Date(4000).toISOString(),
+  });
+  leaf.last++;
+  await refresh();
+  await until(() => q(".track .trace-failed"));
+  assert.ok(q("details").open);
+  data.run.status = "cancelled";
+  data.events.push({
+    id: "cancel",
+    seq: 3,
+    type: "workflow.cancelled",
+    at: new Date(5000).toISOString(),
+  });
+  data.run.last++;
+  await refresh();
+  await until(() => q('.fork[data-status="cancelled"]'));
+  assert.ok(q("details").open);
+  assert.equal(q(".trace-summary .matched"), null);
+});

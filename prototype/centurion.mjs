@@ -49,7 +49,6 @@ export function snapshot(run, mapping, runs) {
     ? runs
         .filter((r) => r.root_run_id === run.id && r.id !== run.id)
         .map((r) => ({ run: r, history: history(r.id) }))
-        .filter((c) => c.history[0]?.payload?.parent_run_id === run.id)
     : [];
   return extract(run, events, mapping, children);
 }

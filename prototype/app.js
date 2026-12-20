@@ -366,16 +366,43 @@ export function mountApp(
     const index = await pendingIndex;
     if (signal.aborted || slot !== $("runlist")) return;
     const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
+    if (!Array.isArray(index?.runs)) return;
+    const prior = discovered.get(s.run);
     discovered.clear();
-    if (Array.isArray(index?.runs))
-      for (const data of index.runs) {
-        try {
-          compare(g, sheet, data);
-          discovered.set(data.run.id, data);
-        } catch {
-          continue;
-        }
+    for (const data of index.runs) {
+      try {
+        compare(g, sheet, data);
+        discovered.set(data.run.id, data);
+      } catch {
+        continue;
       }
+    }
+    const latest = discovered.get(s.run);
+    if (
+      latest &&
+      !runs.has(s.run) &&
+      JSON.stringify(prior) !== JSON.stringify(latest)
+    ) {
+      const content = $("content");
+      const scroll = content.scrollTop;
+      const opened = new Map(
+        [...content.querySelectorAll("details[open]")].map((el) => [
+          el.dataset.run,
+          el.scrollLeft,
+        ]),
+      );
+      const focus = root.activeElement?.closest("details")?.dataset.run;
+      content.innerHTML = comparison(g, sheet, latest);
+      for (const el of content.querySelectorAll("details")) {
+        if (opened.has(el.dataset.run)) {
+          el.open = true;
+          el.scrollLeft = opened.get(el.dataset.run);
+        }
+        if (focus && focus === el.dataset.run)
+          el.querySelector("summary").focus({ preventScroll: true });
+      }
+      content.scrollTop = scroll;
+    }
     const items = [...discovered.values()].map(
       ({ run, events, children = [] }) => {
         const retries = [events, ...children.map((c) => c.events)].reduce(
@@ -387,14 +414,14 @@ export function mountApp(
         return {
           id: run.id,
           title:
+            run.status.replaceAll("_", " ") +
+            " · " +
             run.id.slice(-6) +
             " · " +
             (retries
               ? retries + (retries === 1 ? " retry · " : " retries · ")
               : "") +
-            new Date(events[0].at).toLocaleString() +
-            " · " +
-            run.status,
+            new Date(events[0].at).toLocaleString(),
         };
       },
     );
