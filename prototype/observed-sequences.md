@@ -151,3 +151,14 @@ Use two rules on `workflow.cancel_requested` with outcomes `cancel` and `interru
 Add a top-level `revisions` array of additional workflow pins to the discovery mapping. Each entry needs the same workflow name and its own exact version and source_sha256. Discovery exports each observation with its actual pin. A manually imported observation can also supply a baseline.
 
 Choose a run and a branch, then select a baseline under **Coverage by revision**. The comparison requires the same product, graph, workflow name and state machine mapping, including child definition IDs. It compares parent workflow revisions against a fixed authored model. Each version and source hash has its own set of runs. A gained transition was exercised only in the selected revision, a lost one only in the baseline. Differences in sampled inputs can also change coverage. No comparison is made when either side lacks finished runs on that path. See the [interruption example](examples/interruption/README.md).
+
+### Compare two authored models
+
+Capture a previous revision with a single workflow pin. Use a matching graph response from `api/graph?diagrams=1` and its original store. Keep the archive outside the served folder until ready to share its graph and filtered histories with the viewer.
+
+```sh
+node discover-centurion.mjs old-mapping.json private-dir --snapshot old-graph.json
+node discover-centurion.mjs mapping.json site --baseline private-dir/centurion-baseline.json --watch
+```
+
+Each cohort replays against its own authored graph. The owner ID, branch path and workflow name must match. The model panel compares reachable edges by source ID, event, literal guard and destination ID. Added and removed describe changes to that reachable set. Gained and lost describe exercise of shared edges. The separate workflow revision panel holds the model fixed.

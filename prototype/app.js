@@ -407,6 +407,9 @@ export function mountApp(
     if (signal.aborted || slot !== $("runlist")) return;
     const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
     if (!Array.isArray(index?.runs)) return;
+    const baselineChanged =
+      JSON.stringify(g.baseline) !== JSON.stringify(index.baseline);
+    g.baseline = index.baseline;
     const previousIndex = sheet?.machine ? machineCursors() : "";
     const prior = discovered.get(s.run);
     discovered.clear();
@@ -432,7 +435,7 @@ export function mountApp(
     if (
       latest &&
       (sheet?.machine
-        ? previousIndex !== machineCursors()
+        ? baselineChanged || previousIndex !== machineCursors()
         : !runs.has(s.run) &&
           JSON.stringify(prior) !== JSON.stringify(latest) &&
           (!sheet.derived ||

@@ -1,3 +1,4 @@
+import { baselineCoverage, compareEdges } from "./model-baseline.js";
 import { esc } from "@locusipse/ui-framework";
 import {
   analyzeMachine,
@@ -49,6 +50,38 @@ function coveragePanel({ runs, edges, covered }) {
     .join("");
   return `<details data-run="coverage"><summary>Transition coverage · ${covered}/${edges.length} reachable · ${runs} run${runs === 1 ? "" : "s"}</summary>
  <p>Finished runs with the same workflow, mapping and path. Inconsistent child evidence is excluded. Gaps appear first.</p>${rows}</details>`;
+}
+function modelComparison(archive, data, branch, current) {
+  try {
+    const { revision, version, stats } = baselineCoverage(
+      archive,
+      data,
+      branch,
+    );
+    const changes = compareEdges(stats, current);
+    const summary = ({ runs, covered, edges }) =>
+      runs
+        ? covered + "/" + edges.length + " · " + runs + " runs"
+        : "No finished runs";
+    return `<details class="revision-panel" data-run="model" open><summary>Authored model comparison</summary>
+ <div>v${version} · ${esc(revision.slice(0, 8))} <b>${summary(stats)}</b></div>
+ <div>v${data.run.workflow.version} · ${esc(data.mapping.graph.slice(0, 8))} <b>${summary(current)}</b></div>
+ ${
+   changes
+     .map(({ item: { from, target, edge }, change }) => {
+       const text = `<b>${change} · ${esc(edge.event)}${edge.guard ? " [" + esc(edge.guard) + "]" : ""}</b><span>${esc(from.title)} → ${esc(target)}</span>`;
+       return change === "Removed"
+         ? `<p class="audit-event">${text}</p>`
+         : `<button class="audit-event ${change === "Lost" ? "audit-error" : "gain"}" data-act="transition:${from.index}">${text}</button>`;
+     })
+     .join("") ||
+   (stats.runs && current.runs
+     ? "Same reachable transitions and coverage."
+     : "Coverage comparison unavailable.")
+ }</details>`;
+  } catch {
+    return "<p>Model baseline unavailable for this path.</p>";
+  }
 }
 function revisionPanel(current, others, baseline) {
   const changes = coverageDelta(baseline.stats, current.stats);
@@ -140,6 +173,9 @@ export function drawMachine(slot, g, sheet, data, pool = new Map(), selection) {
         others[0];
       coverage = revisionPanel(current, others, baseline) + coverage;
     }
+    if (g.baseline)
+      coverage =
+        modelComparison(g.baseline, data, branch, current.stats) + coverage;
     if (family.branches.length || family.problems.length) {
       const options = [
         { model: family, path: ["Parent"], child: data.run },
