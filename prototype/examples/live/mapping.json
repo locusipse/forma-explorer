@@ -1,0 +1,43 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "order-root",
+    "version": 1,
+    "source_sha256": "b8c295eeb89d72c4a1cfcc36f35db7b006409dfd513d48341e43a9de7fb2b7c4"
+  },
+  "group": "verify",
+  "bindings": [
+    {
+      "call": "catalog",
+      "item": "catalog",
+      "type": "timer",
+      "key": "catalog-check",
+      "durationMs": 4000
+    },
+    {
+      "call": "pricing",
+      "item": "pricing",
+      "type": "group",
+      "key": "quote",
+      "bindings": [
+        {
+          "item": "tax",
+          "type": "timer",
+          "key": "tax",
+          "durationMs": 7000,
+          "call": "tax"
+        },
+        {
+          "item": "discount",
+          "type": "timer",
+          "key": "discount",
+          "durationMs": 12000,
+          "call": "discount"
+        }
+      ]
+    }
+  ],
+  "graph": "130cd8c07c779459f7fa7f0a2ad8c03b244abd4c0dc3f38d8a48cd5fc8843c68"
+}

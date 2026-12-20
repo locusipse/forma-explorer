@@ -1,0 +1,26 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "verify-order",
+    "version": 1,
+    "source_sha256": "f51a5cdab8e2485bc2087224735379bd2691fa20f4dcd88c8bcbbc6431b13b76"
+  },
+  "group": "verify",
+  "bindings": [
+    {
+      "call": "catalog",
+      "type": "activity",
+      "key": "check-catalog",
+      "item": "catalog"
+    },
+    {
+      "call": "pricing",
+      "type": "activity",
+      "key": "check-pricing",
+      "item": "pricing"
+    }
+  ],
+  "graph": "5d81be11d2f09238eaf5ede003e2cfdcd470d4a65d115169deeaf0120ece6cd8"
+}

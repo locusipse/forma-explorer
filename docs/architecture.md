@@ -1,5 +1,7 @@
 # Architecture
 
-Vite builds a static page with relative asset paths. The Go server in [Forma](https://github.com/locusipse/forma) serves the page and API together on loopback. The browser calls the server through [api.ts](../src/api.ts). [arch.ts](../src/arch.ts) projects answers into the visible graph. ELK calculates positions and React Flow renders the layout.
+Forma serves static assets and its graph, query and note APIs together on loopback. The npm workspace builds the [default viewer](../prototype/app.js) with the vendored UI framework, D3, ELK and esbuild. [Backend access](../prototype/backend.js) handles graph refresh and per-node queries. Optional [discovery](../prototype/discover-centurion.mjs) publishes a filtered same-origin index. The browser never opens a Centurion database.
 
-The [test fixtures](../testdata) are copies of Forma server responses. The frontend suite can run without a backend checkout. When the API changes, review and copy the updated contracts, then run the cross-repository comparison described in the [README](../README.md).
+The build writes the D3 viewer to both index.html and prototype.html. Serve only dist. A packaged Forma binary contains only these entry points and the JavaScript bundle. For live Centurion discovery, use an explicit page folder with a filtered run index.
+
+The [fixtures](../testdata) mirror Forma server responses. For API changes, check them against the backend and run both suites as described in the [viewer guide](../README.md).

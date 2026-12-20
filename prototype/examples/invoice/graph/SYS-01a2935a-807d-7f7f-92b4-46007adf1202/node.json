@@ -1,0 +1,13 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "SYS-01a2935a-807d-7f7f-92b4-46007adf1202",
+  "kind": "system",
+  "name": "billing",
+  "files": [],
+  "parent": "PROD-01a2935a-807d-7f7f-92b4-46007adf1201",
+  "intent": "Calculate an invoice and apply a quantity discount.",
+  "invariants": [
+    "The invoice total cannot be negative."
+  ]
+}

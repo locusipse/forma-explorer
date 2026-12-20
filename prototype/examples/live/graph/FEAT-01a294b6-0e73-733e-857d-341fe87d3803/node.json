@@ -1,0 +1,102 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "kind": "feature",
+  "audience": "product",
+  "name": "verify-order",
+  "intent": "Run both checks and join their results.",
+  "files": [],
+  "parent": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "requires": [
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+      "uses": [
+        {
+          "name": "check"
+        }
+      ]
+    },
+    {
+      "node": "SVC-01a294b6-0e73-733e-857d-341fe87d3808",
+      "uses": [
+        {
+          "name": "check"
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "checks",
+      "title": "Verify order",
+      "parallel": true,
+      "messages": [
+        {
+          "id": "catalog",
+          "kind": "call",
+          "operation": "check",
+          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+        },
+        {
+          "id": "catalog-ok",
+          "kind": "reply",
+          "replyTo": "catalog",
+          "label": "Passed",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3804"
+        },
+        {
+          "id": "pricing",
+          "kind": "call",
+          "operation": "check",
+          "to": "SVC-01a294b6-0e73-733e-857d-341fe87d3808",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "fanOut": {
+            "messages": [
+              {
+                "id": "tax",
+                "kind": "call",
+                "operation": "check",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3806",
+                "from": "SVC-01a294b6-0e73-733e-857d-341fe87d3808"
+              },
+              {
+                "id": "tax-ok",
+                "kind": "reply",
+                "replyTo": "tax",
+                "label": "Passed",
+                "to": "SVC-01a294b6-0e73-733e-857d-341fe87d3808",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3806"
+              },
+              {
+                "id": "discount",
+                "kind": "call",
+                "operation": "check",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3807",
+                "from": "SVC-01a294b6-0e73-733e-857d-341fe87d3808"
+              },
+              {
+                "id": "discount-ok",
+                "kind": "reply",
+                "replyTo": "discount",
+                "label": "Passed",
+                "to": "SVC-01a294b6-0e73-733e-857d-341fe87d3808",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3807"
+              }
+            ]
+          }
+        },
+        {
+          "id": "pricing-ok",
+          "kind": "reply",
+          "replyTo": "pricing",
+          "label": "Passed",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "SVC-01a294b6-0e73-733e-857d-341fe87d3808"
+        }
+      ]
+    }
+  ]
+}

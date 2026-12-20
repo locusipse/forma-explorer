@@ -1,0 +1,76 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "line-review",
+    "version": 1,
+    "source_sha256": "da87fc435a74847f1e34598736f3a1956931828bcb2e0bfa449e4bf63e603a49"
+  },
+  "bindings": [
+    {
+      "call": "lines",
+      "type": "loop",
+      "key": "lines",
+      "bindings": [
+        {
+          "call": "route",
+          "type": "alt",
+          "key": "route",
+          "cases": [
+            {
+              "id": "direct",
+              "bindings": [
+                {
+                  "key": "approve",
+                  "call": "approve",
+                  "type": "timer",
+                  "durationMs": 1000
+                }
+              ]
+            },
+            {
+              "id": "verify",
+              "bindings": [
+                {
+                  "call": "checks",
+                  "type": "group",
+                  "key": "checks",
+                  "bindings": [
+                    {
+                      "key": "catalog",
+                      "call": "catalog",
+                      "type": "timer",
+                      "durationMs": 1600,
+                      "item": "catalog"
+                    },
+                    {
+                      "key": "pricing",
+                      "call": "pricing",
+                      "type": "timer",
+                      "durationMs": 3600,
+                      "item": "pricing"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "record",
+          "call": "record",
+          "type": "timer",
+          "durationMs": 700
+        }
+      ]
+    },
+    {
+      "key": "finalize",
+      "call": "finalize",
+      "type": "timer",
+      "durationMs": 1500
+    }
+  ],
+  "graph": "97a99580d4e2072e9384f8fac6874d39a320d8560f507867cdd0ba1f2d3d3629"
+}

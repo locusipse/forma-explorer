@@ -1,0 +1,13 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "kind": "system",
+  "name": "verification",
+  "intent": "Reserve resources and unwind completed work on failure.",
+  "files": [],
+  "parent": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "invariants": [
+    "Commit only when both reservations succeed."
+  ]
+}

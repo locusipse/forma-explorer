@@ -1,0 +1,19 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "OUT-01a294b6-0e73-733e-857d-341fe87d3810",
+  "kind": "outside",
+  "name": "quotes",
+  "intent": "Persist quote state.",
+  "files": [],
+  "parent": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "exposes": [
+    {
+      "names": [
+        "load",
+        "publish"
+      ],
+      "promise": "Confirm the requested state transition."
+    }
+  ]
+}

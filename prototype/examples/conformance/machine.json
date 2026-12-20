@@ -1,0 +1,25 @@
+{
+  "initial":"new",
+  "steps":[
+    {"id":"new","title":"New order","next":[{"event":"reserved","to":"held"}]},
+    {"id":"held","title":"Order held","next":[{"event":"check","to":"checking"}]},
+    {"id":"checking","title":"Checking resources","next":[
+      {"event":"settled","guard":"all ready","to":"ready"},
+      {"event":"settled","guard":"partial","to":"cleanup"}]},
+    {"id":"ready","title":"Ready to commit","next":[
+      {"event":"committed","to":"committed"},
+      {"event":"commit failed","to":"cleanup"}]},
+    {"id":"committed","title":"Committed","next":[{"event":"complete","to":"done"}]},
+    {"id":"done","title":"Fulfilled","kind":"final"},
+    {"id":"cleanup","title":"Releasing holds","next":[
+      {"event":"released","to":"cleanup"},
+      {"event":"retry","to":"cleanup"},
+      {"event":"exhausted","to":"blocked"},
+      {"event":"stop","to":"failed"}]},
+    {"id":"blocked","title":"Release blocked","next":[{"event":"ask","to":"review"}]},
+    {"id":"review","title":"Operator review","next":[{"event":"approved","to":"resuming"}]},
+    {"id":"resuming","title":"Retry authorized","next":[{"event":"released","to":"cleanup"}]},
+    {"id":"failed","title":"Order failed","kind":"final"},
+    {"id":"escalated","title":"Escalated","next":[{"event":"stop","to":"failed"}]}
+  ]
+}

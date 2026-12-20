@@ -1,0 +1,47 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "SVC-01a294b6-0e73-733e-857d-341fe87d3808",
+  "kind": "service",
+  "name": "pricing",
+  "intent": "Check pricing.",
+  "files": [],
+  "parent": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "exposes": [
+    {
+      "names": [
+        "check"
+      ],
+      "promise": "Report whether the check passed."
+    }
+  ],
+  "requires": [
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3806",
+      "uses": [
+        {
+          "name": "check"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3807",
+      "uses": [
+        {
+          "name": "check"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3810",
+      "uses": [
+        {
+          "name": "load"
+        },
+        {
+          "name": "publish"
+        }
+      ]
+    }
+  ]
+}

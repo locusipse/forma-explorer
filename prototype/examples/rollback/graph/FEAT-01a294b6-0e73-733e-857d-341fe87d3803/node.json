@@ -1,0 +1,132 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "kind": "feature",
+  "audience": "product",
+  "name": "reserve-order",
+  "intent": "Reserve the order and both resources, then commit or release completed reservations.",
+  "files": [],
+  "parent": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "requires": [
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+      "uses": [
+        {
+          "name": "reserve"
+        },
+        {
+          "name": "release"
+        },
+        {
+          "name": "commit"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+      "uses": [
+        {
+          "name": "reserve"
+        },
+        {
+          "name": "release"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3805",
+      "uses": [
+        {
+          "name": "reserve"
+        },
+        {
+          "name": "release"
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "reserve",
+      "title": "Reserve and commit an order",
+      "messages": [
+        {
+          "kind": "call",
+          "id": "order",
+          "operation": "reserve",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+          "compensate": "release"
+        },
+        {
+          "kind": "reply",
+          "id": "order-ok",
+          "replyTo": "order",
+          "label": "Reserved",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+        },
+        {
+          "kind": "parallel",
+          "id": "holds",
+          "label": "Reserve resources",
+          "fanOut": {
+            "messages": [
+              {
+                "kind": "call",
+                "id": "catalog",
+                "operation": "reserve",
+                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+                "compensate": "release"
+              },
+              {
+                "kind": "reply",
+                "id": "catalog-ok",
+                "replyTo": "catalog",
+                "label": "Reserved",
+                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3804"
+              },
+              {
+                "kind": "call",
+                "id": "pricing",
+                "operation": "reserve",
+                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3805",
+                "compensate": "release"
+              },
+              {
+                "kind": "reply",
+                "id": "pricing-ok",
+                "replyTo": "pricing",
+                "label": "Reserved",
+                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3805"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "call",
+          "id": "commit",
+          "operation": "commit",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+        },
+        {
+          "kind": "reply",
+          "id": "commit-ok",
+          "replyTo": "commit",
+          "label": "Committed",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    "Release only successful reservations in reverse registration order."
+  ]
+}

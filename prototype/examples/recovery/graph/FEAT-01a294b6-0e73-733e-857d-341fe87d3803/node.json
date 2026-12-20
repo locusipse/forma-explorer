@@ -1,0 +1,185 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "kind": "feature",
+  "audience": "product",
+  "name": "verify-order",
+  "intent": "Choose a route for each line and record it after all required checks pass.",
+  "files": [],
+  "parent": "SYS-01a294b6-0e73-733e-857d-341fe87d3802",
+  "requires": [
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+      "uses": [
+        {
+          "name": "approve"
+        },
+        {
+          "name": "record"
+        },
+        {
+          "name": "finalize"
+        },
+        {
+          "name": "approve-backup"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+      "uses": [
+        {
+          "name": "check"
+        }
+      ]
+    },
+    {
+      "node": "OUT-01a294b6-0e73-733e-857d-341fe87d3805",
+      "uses": [
+        {
+          "name": "check"
+        },
+        {
+          "name": "pricing-backup"
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    {
+      "id": "checks",
+      "title": "Review lines with recovery",
+      "messages": [
+        {
+          "kind": "loop",
+          "id": "lines",
+          "label": "Review lines",
+          "loop": {
+            "min": 0,
+            "max": 3,
+            "guard": "While lines remain",
+            "messages": [
+              {
+                "kind": "alt",
+                "id": "route",
+                "label": "Choose line route",
+                "choice": {
+                  "cases": [
+                    {
+                      "id": "direct",
+                      "guard": "Preapproved line",
+                      "messages": [
+                        {
+                          "id": "approve",
+                          "kind": "call",
+                          "operation": "approve",
+                          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                          "retry": {
+                            "maxAttempts": 2,
+                            "recovery": "approve-backup"
+                          }
+                        },
+                        {
+                          "id": "approve-ok",
+                          "kind": "reply",
+                          "label": "Confirmed",
+                          "replyTo": "approve",
+                          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "verify",
+                      "guard": "Checks required",
+                      "messages": [
+                        {
+                          "kind": "parallel",
+                          "id": "checks",
+                          "label": "Verify together",
+                          "fanOut": {
+                            "messages": [
+                              {
+                                "id": "catalog",
+                                "kind": "call",
+                                "operation": "check",
+                                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3804",
+                                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+                              },
+                              {
+                                "id": "catalog-ok",
+                                "kind": "reply",
+                                "replyTo": "catalog",
+                                "label": "Passed",
+                                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3804"
+                              },
+                              {
+                                "id": "pricing",
+                                "kind": "call",
+                                "operation": "check",
+                                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3805",
+                                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                                "retry": {
+                                  "maxAttempts": 2,
+                                  "recovery": "pricing-backup"
+                                }
+                              },
+                              {
+                                "id": "pricing-ok",
+                                "kind": "reply",
+                                "replyTo": "pricing",
+                                "label": "Passed",
+                                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3805"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "record",
+                "kind": "call",
+                "operation": "record",
+                "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+                "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+              },
+              {
+                "id": "record-ok",
+                "kind": "reply",
+                "label": "Confirmed",
+                "replyTo": "record",
+                "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+                "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+              }
+            ]
+          }
+        },
+        {
+          "id": "finalize",
+          "kind": "call",
+          "operation": "finalize",
+          "to": "OUT-01a294b6-0e73-733e-857d-341fe87d3809",
+          "from": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803"
+        },
+        {
+          "id": "finalize-ok",
+          "kind": "reply",
+          "label": "Confirmed",
+          "replyTo": "finalize",
+          "to": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+          "from": "OUT-01a294b6-0e73-733e-857d-341fe87d3809"
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    "Verified lines require both pricing and catalog approval."
+  ]
+}

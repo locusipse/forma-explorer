@@ -1,0 +1,79 @@
+{
+  "product": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "feature": "FEAT-01a294b6-0e73-733e-857d-341fe87d3803",
+  "scenario": "checks",
+  "workflow": {
+    "name": "mixed-root",
+    "version": 1,
+    "source_sha256": "2b8a19ecb20ead542ec6fc92b63f1205dec8d750dc00c37b8983ff84db57756c"
+  },
+  "bindings": [
+    {
+      "call": "prepare",
+      "type": "timer",
+      "key": "prepare",
+      "durationMs": 1500
+    },
+    {
+      "call": "verify",
+      "type": "group",
+      "key": "verify",
+      "bindings": [
+        {
+          "call": "catalog",
+          "item": "catalog",
+          "type": "timer",
+          "key": "catalog-check",
+          "durationMs": 4000
+        },
+        {
+          "call": "pricing",
+          "item": "pricing",
+          "type": "sequence",
+          "bindings": [
+            {
+              "call": "load",
+              "type": "timer",
+              "key": "load",
+              "durationMs": 1000
+            },
+            {
+              "call": "quote",
+              "type": "group",
+              "key": "quote",
+              "bindings": [
+                {
+                  "item": "tax",
+                  "type": "timer",
+                  "key": "tax",
+                  "durationMs": 3000,
+                  "call": "tax"
+                },
+                {
+                  "item": "discount",
+                  "type": "timer",
+                  "key": "discount",
+                  "durationMs": 6000,
+                  "call": "discount"
+                }
+              ]
+            },
+            {
+              "call": "publish",
+              "type": "timer",
+              "key": "publish",
+              "durationMs": 1000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "call": "finalize",
+      "type": "timer",
+      "key": "finalize",
+      "durationMs": 1500
+    }
+  ],
+  "graph": "47d3f67c3ea7d68c4f6d64cb4d9dc6ba5ee86fc1b732ed6137190618afd5abf5"
+}

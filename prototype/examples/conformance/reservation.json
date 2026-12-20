@@ -1,0 +1,11 @@
+{
+  "initial":"pending",
+  "steps":[
+    {"id":"pending","title":"Reservation pending","next":[{"event":"reserved","to":"held"},{"event":"cancel","to":"cancelled"}]},
+    {"id":"held","title":"Resource held","next":[{"event":"confirm","to":"done"}]},
+    {"id":"done","title":"Confirmed","kind":"final"},
+    {"id":"cancelled","title":"Cancelled","kind":"final"},
+    {"id":"error","title":"Reservation error","next":[{"event":"abort","to":"failed"}]},
+    {"id":"failed","title":"Failed","kind":"final"}
+  ]
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+case "$2" in
+  *[!a-zA-Z0-9-]*|'') exit 2 ;;
+esac
+case "$1" in
+  transient) if /bin/mkdir "first-$2" 2>/dev/null; then /bin/sleep 3; fi ;;
+  timeout) /bin/sleep 3 ;;
+  pass) /bin/sleep 0.1 ;;
+  *) exit 2 ;;
+esac
