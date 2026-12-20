@@ -348,6 +348,71 @@ export function mountApp(
     )
       item.scrollIntoView({ block: "nearest" });
   }
+  let pendingIndex;
+  const discovered = new Map();
+  async function discover() {
+    const slot = $("runlist");
+    if (!slot) return;
+    if (!pendingIndex)
+      pendingIndex = fetch(api + "centurion-runs.json", {
+        signal,
+        cache: "no-store",
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null)
+        .finally(() => {
+          pendingIndex = null;
+        });
+    const index = await pendingIndex;
+    if (signal.aborted || slot !== $("runlist")) return;
+    const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
+    discovered.clear();
+    if (Array.isArray(index?.runs))
+      for (const data of index.runs) {
+        try {
+          compare(g, sheet, data);
+          discovered.set(data.run.id, data);
+        } catch {
+          continue;
+        }
+      }
+    const items = [...discovered.values()].map(
+      ({ run, events, children = [] }) => {
+        const retries = [events, ...children.map((c) => c.events)].reduce(
+          (total, list) =>
+            total +
+            list.filter((e) => e.type === "activity.retry_scheduled").length,
+          0,
+        );
+        return {
+          id: run.id,
+          title:
+            run.id.slice(-6) +
+            " · " +
+            (retries
+              ? retries + (retries === 1 ? " retry · " : " retries · ")
+              : "") +
+            new Date(events[0].at).toLocaleString() +
+            " · " +
+            run.status,
+        };
+      },
+    );
+    const token = JSON.stringify(items);
+    if (slot.dataset.items === token || slot.matches(":focus-within")) return;
+    slot.dataset.items = token;
+    slot.replaceChildren();
+    if (items.length)
+      slot.append(
+        choice(
+          "Centurion run",
+          [{ id: "", title: "Choose a run" }, ...items],
+          discovered.has(s.run) ? s.run : "",
+          (id) =>
+            go({ ...s, run: id || undefined, sel: -1, tab: "Details" }, true),
+        ),
+      );
+  }
   function top() {
     const current = projected() && choices(g).find((d) => d.id === s.diagram);
     const items = [
@@ -456,10 +521,12 @@ export function mountApp(
       if (current && s.diagram === "sequence") {
         $("diagram").insertAdjacentHTML(
           "beforeend",
-          btn("import-run", "Import run", "ArrowUp") +
+          '<span id="runlist" style="display:contents"></span>' +
+            btn("import-run", "Import run", "ArrowUp") +
             (s.run ? btn("clear-run", "Close comparison", "X") : "") +
             '<input hidden type="file" accept=".json,application/json" id="runfile">',
         );
+        void discover();
         const input = $("runfile");
         input.onchange = async () => {
           const state = s;
@@ -631,7 +698,9 @@ export function mountApp(
         if (s.run) {
           const key = s.run;
           try {
-            let data = runs.get(key);
+            if (!runs.has(key) && !discovered.has(key)) await discover();
+            if (id !== drawId || signal.aborted) return;
+            let data = runs.get(key) ?? discovered.get(key);
             if (!data) {
               $("content").textContent = "Loading run history…";
               const res = await fetch(api + "centurion-observation.json", {
@@ -648,7 +717,7 @@ export function mountApp(
                 throw Error("The observation file belongs to another run.");
             }
             $("content").innerHTML = comparison(g, sheet, data);
-            runs.set(key, data);
+            if (!discovered.has(key)) runs.set(key, data);
           } catch (e) {
             if (id === drawId && !signal.aborted)
               $("content").innerHTML =
@@ -1431,6 +1500,7 @@ export function mountApp(
         if (s) status("Paused");
         return;
       }
+      void discover();
       const result = await load(g);
       if (signal.aborted) return;
       if (modal.open) {

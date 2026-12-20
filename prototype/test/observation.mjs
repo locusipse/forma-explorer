@@ -147,3 +147,139 @@ test("file import, comparison, history and closing preserve the authored sequenc
   click("back");
   await until(() => q(".matched"));
 });
+
+function forkFixture() {
+  const state = setup();
+  const { run, mapping } = state.data;
+  state.sheet.value.parallel = true;
+  mapping.group = "verify";
+  for (const b of mapping.bindings) {
+    b.type = "activity";
+    b.item = b.call;
+  }
+  const history = (types, key) =>
+    types.map((type, i) => ({
+      type,
+      id: "e" + i,
+      sequence: i + 1,
+      at: new Date(1000 * i).toISOString(),
+      command_key: key,
+      activity_id: type.startsWith("activity.") ? "activity-" + key : null,
+      payload: {
+        input: "PRIVATE",
+        result: "PRIVATE",
+        error: { message: "PRIVATE" },
+      },
+    }));
+  const parent = history(
+    [
+      "workflow.started",
+      "children.requested",
+      "children.resolved",
+      "workflow.completed",
+    ],
+    "verify",
+  );
+  parent[0].payload.workflow = run.workflow;
+  Object.assign(parent[1].payload, { concurrency: 2, item_count: 2 });
+  Object.assign(parent[2].payload, { total: 2, succeeded: 2 });
+  const children = ["second", "first"].map((key) => {
+    const events = history(
+      [
+        "workflow.started",
+        "activity.scheduled",
+        ...(key === "second" ? ["activity.retry_scheduled"] : []),
+        "activity.completed",
+        "workflow.completed",
+      ],
+      key,
+    );
+    Object.assign(events[0].payload, {
+      parent_run_id: run.id,
+      item_key: key,
+      command_key: "verify",
+    });
+    events[2].payload.attempt_id = "a";
+    if (key === "second") {
+      events[2].payload.retry_at = new Date(2100).toISOString();
+      events[3].payload.attempt_id = "b";
+    }
+    return {
+      run: { id: key, last_event_sequence: events.length, status: "completed" },
+      history: events,
+    };
+  });
+  state.data = extract(
+    { ...run, definition_id: run.workflow.id, last_event_sequence: 4 },
+    parent,
+    mapping,
+    children,
+  );
+  return state;
+}
+
+test("fan-out matches by group and item, preserves attempts and strips payloads", () => {
+  const { g, sheet, data } = forkFixture();
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE/);
+  const result = compare(g, sheet, data);
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.branches.map((b) => b.child.id),
+    ["first", "second"],
+  );
+  assert.equal(result.branches[1].retries[0].attempt, "a");
+  assert.equal(result.branches[1].observed[1].event.attempt, "b");
+});
+test("partial groups, failed joins, repeated attempts and unrelated retries need review", () => {
+  for (const change of [
+    (d) => d.children.pop(),
+    (d) => (d.events[2].succeeded = 1),
+    (d) => (d.events[1].concurrency = 1),
+    (d) => (d.children[0].events[2].activity = "different"),
+    (d) => (d.children[0].events[3].attempt = "a"),
+    (d) => (d.children[0].group = "different"),
+    (d) => {
+      const c = d.children[0];
+      c.status = "failed";
+      c.events.at(-1).type = "workflow.failed";
+    },
+  ]) {
+    const { g, sheet, data } = forkFixture();
+    change(data);
+    assert.equal(compare(g, sheet, data).ok, false);
+  }
+});
+test("foreign children, duplicate items and gaps invalidate the observation", () => {
+  for (const change of [
+    (d) => (d.children[0].parent = "foreign"),
+    (d) => (d.children[0].item = "first"),
+    (d) => d.children[0].events.splice(2, 1),
+  ]) {
+    const { g, sheet, data } = forkFixture();
+    change(data);
+    assert.throws(() => compare(g, sheet, data));
+  }
+});
+test("discovery restores a deep link and skips unrelated graph revisions", async (t) => {
+  const { graph, data } = forkFixture();
+  const { q, mount, w, until, click } = viewer(
+    t,
+    graph,
+    "#ref=" + graph.product.id + "&view=Map&diagram=sequence&run=run-1",
+  );
+  const fetch = w.fetch;
+  const stale = structuredClone(data);
+  stale.mapping.graph = "other";
+  stale.run.id = "stale";
+  w.fetch = async (path) =>
+    path.endsWith("centurion-runs.json")
+      ? { ok: true, json: async () => ({ runs: [stale, data] }) }
+      : fetch(path);
+  t.after(mount());
+  await until(() => q(".fork .matched"));
+  assert.equal(q("#runlist select").options.length, 2);
+  assert.match(q(".fork").textContent, /Retry scheduled \(\+100 ms\)/);
+  click("clear-run");
+  await until(() => q(".sequence"));
+  assert.match(q("#content").textContent, /Wait for all branches/);
+});

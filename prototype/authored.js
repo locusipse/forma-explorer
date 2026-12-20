@@ -67,6 +67,17 @@ function participant(node) {
   );
 }
 export function sequence(g, scenario, actors) {
+  if (scenario.parallel)
+    return (
+      "<h3>Parallel · Wait for all branches</h3>" +
+      scenario.messages
+        .map((_, i) =>
+          i % 2
+            ? ""
+            : sequence(g, { messages: scenario.messages.slice(i, i + 2) }),
+        )
+        .join("")
+    );
   const ids = actors ?? [
     ...new Set(scenario.messages.flatMap((m) => [m.from, m.to])),
   ];

@@ -15,7 +15,7 @@ node export-centurion.mjs "$RUN_ID" examples/invoice/mapping.json > observation.
 4. Open **Map → UML · Sequence**, select the matching scenario and choose **Import run**. Select either diagram's participant or message to inspect its graph node. Expand **Run history** to see the event numbers, timestamps and command keys. **Close comparison** returns to the authored scenario.
 5. Imports stay in memory for this tab. After reload, a deep link can reopen a matching `centurion-observation.json` served beside the prototype page. Otherwise select the file again. Only place a filtered observation in an isolated local page directory intended for this purpose.
 
-The export uses `centurion run show` and `centurion run history` in JSON mode. It retains a sequence of event metadata and the mapping. Raw payloads, activity inputs and outputs never go into the comparison. Review workflow names, command keys, mapping and identifiers before sharing a file. The importer checks consistency, not authenticity.
+The export uses `centurion run show` and `centurion run history` in JSON mode. For a group it also reads `centurion run list --all` to locate child histories. It retains a sequence of event metadata and the mapping. Raw payloads, activity inputs and outputs never go into the comparison. Review workflow names, command keys, mapping and identifiers before sharing a file. The importer checks consistency, not authenticity.
 
 ## Comparison rules
 
@@ -23,7 +23,21 @@ The run must be settled and its event history contiguous from the first through 
 
 A scheduled timer or activity is a call. A fired timer or a completed activity is its reply. Activity IDs must match. Compare scheduled timer durations against the mapping. Report the elapsed interval between recorded events separately. Engine bookkeeping is context. Other events, including retries and cancellations, remain visible for review. A repeated command, overlapping calls or an incomplete pair cannot silently pass as an ordinary synchronous interaction. Message counts compare positions in order, so an omitted message can affect later positions.
 
-The current importer handles one settled run with unique keys and one linear scenario. A later adapter can use the stream below for child runs, attempt-level comparisons, repeated commands and concurrent fragments.
+## Discover matching runs
+
+Run the adapter from `prototype/` alongside a local Forma page server. Use a separate directory for pages. The adapter writes a filtered index there, so anyone with access to that page server can read the listed metadata. Keep databases, workflow bundles and raw exports outside it.
+
+```sh
+CENTURION_DATABASE="$DB" node discover-centurion.mjs examples/parallel/mapping.json "$PAGES" --watch
+```
+
+Omit `CENTURION_DATABASE` for the configured Centurion store. Without `--watch` the adapter writes one snapshot. With it, the CLI lists runs every four seconds. The adapter checks the newest 100 settled roots and publishes up to 20 matching observations in `centurion-runs.json`. The sequence view refreshes its **Centurion run** menu automatically. A new run leaves the current comparison in place. Use file import for older runs. A stopped watcher leaves its last snapshot available.
+
+## Parallel scenarios
+
+See the [reproducible order verification workflow](examples/parallel/README.md). Author `parallel: true` on the scenario, with one adjacent call/reply pair per branch. Map one parent `group` command and one direct child `item` per call. The adapter checks the root workflow source. Centurion child start events identify the parent, group and item without a source hash. Review worker code separately. The comparison supports one group with one mapped activity per child. Nested groups and extra commands require review.
+
+A clean match requires a concurrent request, a successful join with matching counts and a completed activity for each branch. Child histories have independent event numbers. A scheduled retry stays with its activity and adds no new authored call. The amber marker identifies the scheduling event. The offset is the requested delay to the retry target. Bars measure time from scheduling to completion, including queuing and backoff. Exact execution overlap and attempt start times require additional instrumentation.
 
 ## Available evidence
 
@@ -39,10 +53,3 @@ Pin the workflow definition and version to a Forma product ID, graph hash, featu
 Keep the run ID, per-run sequence number, event kind, optional activity and attempt IDs, command key, source event reference and available causal links. Strip prompts, raw payloads, outputs and credentials. Reconstruct observations using only this allowlist. Retain a link to the original event for investigation.
 
 Deduplicate on run ID and sequence. Mark gaps and incomplete histories. Group retries under the same activity while retaining distinct attempts. Correlate completion with the scheduled activity by ID. Display failures and cancellations explicitly. Preserve concurrent intervals and avoid inferring a causal chain between siblings from adjacent sequence numbers. A deeper service-to-service sequence needs instrumentation or trace spans with explicit parentage.
-
-## Checks for the live adapter
-
-1. Replay a settled run and map a single scheduled activity and its completion to a call and reply. Replaying the same page produces no duplicate messages.
-2. Run the overlapping activities and retry case in Centurion Explorer's `test/stages.test.mjs`. Keep both branches, the retry and the join. Do not force this into the synchronous stack used by authored scenarios.
-3. Exercise a missing event, cancelled activity, child run and unmapped command. Distinguish unknown evidence from a confirmed mismatch.
-4. Compare only mapped evidence at the matching revision. Keep the source run inspectable and verify the export contains no raw payload fields.
