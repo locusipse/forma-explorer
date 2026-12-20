@@ -3,10 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "test": "npm run build && node --test test/*.mjs"
   },
   "dependencies": {
-    "@locusipse/ui-framework": "file:vendor/locusipse-ui-framework-0.1.0.tgz",
+    "@locusipse/ui-framework": "file:vendor/locusipse-ui-framework-0.4.0.tgz",
     "elkjs": "^0.11.1"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
   }
 }

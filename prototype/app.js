@@ -1,4 +1,7 @@
-import { backend } from "./backend.js";
+import { createNavigation, hierarchy } from "@locusipse/ui-framework";
+import { isRecord, isMap, route as encode, decode } from "./routes.js";
+import { overview, styles } from "./overview.js";
+import { backend, layoutNetwork } from "./backend.js";
 import { createModel } from "./model.js";
 import {
   createWorkspace,
@@ -7,13 +10,7 @@ import {
   esc,
   btn,
   tool,
-  sec,
-  stamp,
-  when,
   cap,
-  stateIcon,
-  pill,
-  kind,
   w,
   h,
   space,
@@ -43,18 +40,19 @@ export function mountApp(
 ) {
   host.tabIndex = 0;
   const api = new URL(baseURL, location.href).href.replace(/\/?$/, "/");
-  const load = backend(api);
+
   const { sets, base, project, ingest } = createModel();
   const workspace = createWorkspace(host, {
     standalone,
     route,
-    accent: ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
+    accent: styles + ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
-  const { root, $, signal, docs, reader, history } = workspace;
+  const { root, $, signal, docs, reader } = workspace;
+  const { load, detail } = backend(api, signal);
   let timer;
   const modal = $("modal"),
     app = $("app");
-  const openGroups = new Set(["engine", "catalog", "lending"]);
+  const openGroups = new Set();
   const title = () => "Forma";
   let s,
     g,
@@ -63,120 +61,94 @@ export function mountApp(
     canvas,
     dispose,
     move,
-    patch,
     observer,
     viewPos,
-    clock,
-    playing = -1,
-    filter = "All",
     compact = host.clientWidth < 920,
     navHide = host.clientWidth < 920,
     insHide = host.clientWidth < 720;
-  let trail = [],
-    cursor = -1,
-    replayCam;
-  const keys = ["sel", "focus", "feature"];
-  const hash = (state) => {
-    const d = sets[state.i];
-    const params = new URLSearchParams({
-      ref: d.ref,
-      view: state.view,
-      tab: state.tab,
-    });
-    for (const k of keys) params.set(k, d.nodes[state[k]].id);
-    return "#" + params;
-  };
-  function decode() {
-    const p = new URLSearchParams(workspace.getHash().slice(1));
-    const i = Math.max(
-      0,
-      sets.findIndex((v) => v.ref === p.get("ref")),
-    );
-    const a = base(i),
-      d = sets[i];
-    if (d.ref !== p.get("ref")) return a;
-    for (const k of keys)
-      if (d.byId.has(p.get(k))) a[k] = d.byId.get(p.get(k)).idx;
-    if (["Neighbors", "Network", "Thread", "Guide"].includes(p.get("view")))
-      a.view = p.get("view");
+  let mobile = host.clientWidth < 720,
+    nav,
+    drawId = 0,
+    inspectId = 0;
+  function snapshot() {
+    return {
+      cam: viewPos,
+      scroll: $("content").scrollTop,
+      navScroll: $("navcontent").scrollTop,
+      expanded: [...openGroups],
+      navHide,
+      insHide,
+      compact,
+      mobile: host.clientWidth < 720,
+    };
+  }
+  function visit(url, value) {
+    openGroups.clear();
+    for (const id of Array.isArray(value?.expanded) ? value.expanded : [])
+      if (g.byId.has(id)) openGroups.add(id);
+    if (value?.compact === compact) navHide = !!value.navHide;
+    if (value?.mobile === mobile) insHide = !!value.insHide;
+    const next = decode(g, base, url);
     if (
-      ["Details", "Input", "Events", "Contract", "JSON", "Notes"].includes(
-        p.get("tab"),
-      )
-    )
-      a.tab = p.get("tab");
-    return a;
+      isMap(next) &&
+      next.view !== "Network" &&
+      !project(g, next).nodes.some((v) => v.idx === next.sel)
+    ) {
+      next.view = "Neighbors";
+      next.focus = next.sel;
+      value = undefined;
+    }
+    go(next, true, next.notice ? {} : value || {});
   }
-  function storeCamera() {
-    if (!s) return;
-    const x = { state: s, cam: viewPos, scroll: $("content").scrollTop };
-    trail[cursor] = x;
-    history.replaceState({ cursor, ...x }, "", hash(s));
-  }
-  function go(next, reset = false, restore = null, resume = null) {
-    halt();
-    if (!restore) storeCamera();
-    const old = s,
-      changed = !old || old.i !== next.i;
+  function go(next, reset = false, restore = null) {
+    if (!restore && s) nav.flush();
+    const old = s;
     const redraw =
       reset ||
-      changed ||
+      !old ||
       old.view !== next.view ||
       old.focus !== next.focus ||
       old.feature !== next.feature ||
       !!restore;
     s = next;
-    g = sets[s.i];
-    n = g.nodes[s.sel];
-    if (changed) {
-      filter = "All";
-      navHide = host.clientWidth < 920;
-      insHide = host.clientWidth < 720;
+    n = isMap(s) ? g.nodes[s.sel] : null;
+    if (n && !restore?.expanded) {
+      for (const a of g.all.path(n.id).slice(0, -1)) openGroups.add(a.id);
     }
-    if (!tabs().includes(s.tab)) s.tab = "Details";
-    if (!restore) {
-      trail.splice(++cursor);
-      trail.push({ state: s });
-      const h = { cursor, state: s };
-      if (!old) history.replaceState(h, "", hash(s));
-      else history.pushState(h, "", hash(s));
-    }
-    for (let a = n; a.parentIdx >= 0;) {
-      a = g.nodes[a.parentIdx];
-      openGroups.add(a.name);
-    }
+    if (!restore && compact) navHide = true;
+    if (
+      !restore &&
+      n &&
+      (!old || old.sel !== s.sel || !isMap(old) || s.view === "Neighbors")
+    )
+      insHide = false;
     app.className = "forma";
-    if (standalone) document.title = g.name + " · " + title(g);
+    if (standalone)
+      document.title = (n?.name || s.view) + " · " + g.name + " · Forma";
     panels();
     sidebar();
-    header();
+    if (restore?.navScroll != null)
+      $("navcontent").scrollTop = restore.navScroll;
     top();
     inspector();
     if (redraw) {
-      draw(restore?.cam || resume?.cam);
-      $("content").scrollTop = restore?.scroll || resume?.scroll || 0;
-    } else highlight();
-    if (!redraw && canvas && old.sel !== s.sel) reveal();
-  }
-  workspace.listen((e) => {
-    const state = e.state;
-    if (!s) return;
-    if (state?.state) {
-      cursor = state.cursor;
-      trail[cursor] = state;
-      go(decode(), true, state);
+      draw(restore?.cam, restore?.scroll);
+      $("content").scrollTop = restore?.scroll || 0;
     } else {
-      const a = decode();
-      cursor++;
-      trail[cursor] = { state: a };
-      go(a, true, trail[cursor]);
-      storeCamera();
+      highlight();
+      if (canvas && old.sel !== s.sel) reveal();
     }
-  });
+    nav.write(encode(g, s), !restore && !!old);
+    header();
+  }
+  const storeCamera = () => nav?.schedule();
+  for (const id of ["navcontent", "content"])
+    $(id).addEventListener("scroll", storeCamera, { signal });
   function panels() {
     app.classList.toggle("hide-nav", navHide);
-    app.classList.toggle("hide-ins", insHide);
-    $("inspect").hidden = insHide;
+    app.classList.toggle("hide-ins", !n || insHide);
+    $("inspect").hidden = !n || insHide;
+    storeCamera();
     $("nav").hidden = navHide;
   }
   function highlight() {
@@ -194,13 +166,34 @@ export function mountApp(
       tool("back", "ChevronLeft", "Back") +
       tool("next", "ChevronRight", "Forward") +
       divider() +
-      `<div class="crumb">${btn("switch", title(g))}${icon("ChevronRight", 13)}${btn("datasets", g.name)}${icon("ChevronRight", 13)}<b>${esc(s.view === "Neighbors" ? g.nodes[s.focus].label : s.view === "Thread" ? g.nodes[s.feature].label : s.view)}</b></div>` +
+      '<nav class="crumb" aria-label="Breadcrumb">' +
+      btn("view:Overview", g.name) +
+      (n
+        ? g.all
+            .path(n.id)
+            .map(
+              (v) =>
+                icon("ChevronRight", 13) +
+                (v === n
+                  ? "<b>" + esc(v.label) + "</b>"
+                  : btn("focus:" + v.idx, v.label)),
+            )
+            .join("")
+        : icon("ChevronRight", 13) + "<b>" + s.view + "</b>") +
+      "</nav>" +
       space +
       `<a class="compare" target="_blank" rel="noopener" href="${esc(api)}">Current UI ${icon("ExternalLink", 14)}</a><button class="search" data-act="search" aria-label="Search workspace">${icon("Search")}<span>Search</span><kbd>⌘ K</kbd></button>` +
-      tool("right", "PanelRight", "Toggle inspector", insHide ? "" : "active");
+      (n
+        ? tool(
+            "right",
+            "PanelRight",
+            "Toggle inspector",
+            insHide ? "" : "active",
+          )
+        : "");
     for (const [a, v] of [
-      ["back", cursor <= 0],
-      ["next", cursor >= trail.length - 1],
+      ["back", !nav.canGo(-1)],
+      ["next", !nav.canGo(1)],
     ])
       $("bar").querySelector('[data-act="' + a + '"]').disabled = v;
     $("foot").innerHTML =
@@ -210,55 +203,61 @@ export function mountApp(
   }
   function sidebar() {
     const old = $("navcontent").scrollTop;
-    function tree(parent, depth) {
-      return g.nodes
-        .filter(
-          (v) =>
-            v.parentIdx === parent &&
-            !["feature", "decision", "question", "proposal"].includes(v.kind),
-        )
-        .map((v) => {
-          const children = g.nodes.some(
-              (c) =>
-                c.parentIdx === v.idx &&
-                !["feature", "decision", "question", "proposal"].includes(
-                  c.kind,
-                ),
-            ),
-            open = openGroups.has(v.name);
-          return (
-            `<div class="branch${active(n === v)}" style="--depth:${depth}">${children ? tool("toggle:" + v.idx, open ? "ChevronDown" : "ChevronRight", (open ? "Collapse " : "Expand ") + v.name) : "<span class=stub></span>"}${btn("focus:" + v.idx, v.label, kindIcon(v), "treeitem", v.name)}</div>` +
-            (children && open ? tree(v.idx, depth + 1) : "")
-          );
-        })
-        .join("");
-    }
+    const tree = g.tree
+      .visible(openGroups)
+      .map(({ item: v, depth }) => {
+        const children = g.tree.children(v.id).length,
+          open = openGroups.has(v.id);
+        return (
+          `<div class="branch${active(n === v)}" style="--depth:${depth}">` +
+          (children
+            ? btn(
+                "toggle:" + v.idx,
+                "",
+                open ? "ChevronDown" : "ChevronRight",
+                "tool",
+                (open ? "Collapse " : "Expand ") + v.name,
+                'aria-expanded="' + open + '"',
+              )
+            : "<span class=stub></span>") +
+          btn("focus:" + v.idx, v.label, kindIcon(v), "treeitem", v.name) +
+          "</div>"
+        );
+      })
+      .join("");
+    const group = (name, items, action) =>
+      items.length
+        ? label(name + " · " + items.length) +
+          items
+            .map((v) =>
+              row(
+                action + ":" + v.idx,
+                kindIcon(v),
+                v.label,
+                v.status || v.system || "",
+                "leaf " + v.kind + active(n === v),
+              ),
+            )
+            .join("")
+        : "";
     $("navcontent").innerHTML =
-      `<button class=project data-act=datasets>${icon("Boxes", 18)}<b>${esc(g.name)}</b>${space}${icon("ChevronDown", 14)}</button>` +
+      row(
+        "view:Overview",
+        "Boxes",
+        g.name,
+        "Product overview",
+        active(s.view === "Overview"),
+      ) +
+      row("view:Guide", "BookOpen", "Guide", "", active(s.view === "Guide")) +
       label("Architecture") +
-      tree(-1, 0) +
-      label("Features") +
-      g.features
-        .map((v) =>
-          row(
-            "thread:" + v.idx,
-            "Zap",
-            v.label,
-            "",
-            "leaf feature" + active(n === v),
-          ),
-        )
-        .join("") +
-      label("Decisions & questions") +
-      g.nodes
-        .filter((v) => v.text)
-        .map((v) =>
-          row(
-            "focus:" + v.idx,
-            kindIcon(v),
-            v.label,
-            "",
-            "leaf " + v.kind + active(n === v),
+      tree +
+      group("Features", g.features, "thread") +
+      ["decision", "proposal", "question"]
+        .map((k) =>
+          group(
+            cap(k) + "s",
+            g.records.filter((v) => v.kind === k),
+            "focus",
           ),
         )
         .join("");
@@ -273,9 +272,10 @@ export function mountApp(
   }
   function top() {
     const items = [
-      ["Neighbors", "Waypoints"],
-      ["Network", "Network"],
-      ["Thread", "Route"],
+      ["Overview", "Boxes"],
+      ...(n ? [["Neighbors", "Waypoints"]] : []),
+      ...(g.nodes.length ? [["Network", "Network"]] : []),
+      ...(g.features.length ? [["Thread", "Route"]] : []),
       ["Guide", "BookOpen"],
     ];
     const heading =
@@ -296,30 +296,78 @@ export function mountApp(
       `<div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>${""}${space}</div><div class=subtitle>${esc(sub)}</div><nav class=views>${items.map(([v, i]) => btn("view:" + v, v, i, active(v === s.view))).join("")}</nav>`;
   }
   function pick(idx, focus = false) {
-    const a = { ...s, sel: idx, tab: "Details" };
+    const a = { ...s, sel: idx, tab: "Details", notice: undefined };
     if (focus || !graph?.nodes.some((v) => v.idx === idx)) {
       a.view = "Neighbors";
       a.focus = idx;
     }
-    if (compact) navHide = true;
-    insHide = false;
     go(a);
   }
-  function draw(cam) {
+  async function draw(cam, scroll) {
+    const id = ++drawId;
     observer?.disconnect();
     dispose?.();
     dispose = canvas = graph = viewPos = null;
     $("content").className = "";
     $("content").replaceChildren();
     highlight();
-    if (s.view === "Guide")
-      return reader($("content"), g.name + " / Guide", g.readme, "Markdown");
+    if (!n) {
+      const home = s.view === "Overview";
+      if (home) {
+        $("content").className = "home";
+        $("content").innerHTML = overview(g, s.notice, kindIcon);
+      }
+      const el = home ? $("intent") : $("content");
+      try {
+        const product = await detail(g.ref);
+        if (signal.aborted || id !== drawId) return;
+        const text = product.text || product.intent || "No product guide.";
+        if (home) el.textContent = text.split(/\n\s*\n/)[0].slice(0, 480);
+        else reader(el, g.name + " / Guide", text, "Markdown");
+        if (scroll != null) {
+          $("content").scrollTop = scroll;
+          storeCamera();
+        }
+      } catch {
+        if (id === drawId && !signal.aborted)
+          el.innerHTML = btn(
+            "retry",
+            "Retry product guide",
+            "BookOpen",
+            "border",
+          );
+      }
+      return;
+    }
+    if (s.view === "Network") {
+      viewPos = cam;
+      $("content").textContent = "Laying out network…";
+      try {
+        await layoutNetwork(g);
+      } catch {
+        if (id === drawId && !signal.aborted)
+          $("content").innerHTML = btn(
+            "retry",
+            "Retry network",
+            "Network",
+            "border",
+          );
+        return;
+      }
+      if (signal.aborted || id !== drawId) return;
+    }
     graph = project(g, s);
     $("content").innerHTML =
-      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${tool("center", "Focus", "Center selection")}</div><div class=legend>${graph.nodes.length} ${"nodes"}</div>`;
+      `<div id="surface" class="surface"></div><div class="graphhud">${tool("minus", "Minus", "Zoom out")}<button id="pct" data-act="one" title="Actual size"></button>${tool("plus", "Plus", "Zoom in")}${divider()}${tool("fit", "Scan", "Fit graph")}${tool("center", "Focus", "Center selection")}</div><div class=legend>${graph.nodes.length} ${graph.nodes.length === 1 ? "node" : "nodes"}</div>`;
     canvas = $("surface");
     graph.cull = true;
-    graph.initial = cam || fit();
+    graph.initial =
+      cam &&
+      [cam.x, cam.y, cam.zoom].every(Number.isFinite) &&
+      cam.zoom >= 0.04 &&
+      cam.zoom <= 3
+        ? cam
+        : fit();
     dispose = mount(
       canvas,
       graph,
@@ -328,13 +376,13 @@ export function mountApp(
         storeCamera();
       },
       (idx) => pick(idx),
-      (fn, update) => {
+      (fn) => {
         move = fn;
-        patch = update;
       },
       kindIcon,
     );
     pos(graph.initial);
+    storeCamera();
     let cw = canvas.clientWidth,
       ch = canvas.clientHeight;
     observer = new ResizeObserver(() => {
@@ -417,7 +465,36 @@ export function mountApp(
       ? [n.label + " / query.json", JSON.stringify(n.source, null, 2), "JSON"]
       : [n.label + "/text.md", n.text, "Markdown"];
   }
-  function inspector() {
+  async function inspector() {
+    const id = ++inspectId;
+    if (!n) {
+      $("inspect").replaceChildren();
+      return;
+    }
+    if (!n.source) {
+      $("inspect").innerHTML =
+        '<div class="load-state" role="status">Loading details…</div>';
+      try {
+        const source = await detail(n.id);
+        if (signal.aborted || id !== inspectId) return;
+        n.source = source;
+        n.text = source.text;
+      } catch {
+        if (id === inspectId && !signal.aborted)
+          $("inspect").innerHTML = btn(
+            "retry-detail",
+            "Retry details",
+            "Activity",
+            "border",
+          );
+        return;
+      }
+    }
+    if (!tabs().includes(s.tab)) {
+      s.tab = "Details";
+      nav.write(encode(g, s));
+    }
+
     const b = workspace.inspect(n, tabs, s, kindIcon);
     if (["JSON", "Notes", "Input"].includes(s.tab))
       return reader(b, ...docFor());
@@ -490,7 +567,7 @@ export function mountApp(
       return;
     }
     const links = (k, other, heading) => {
-      const rel = g.edges.filter((e) => e[k] === n.id);
+      const rel = g[k].get(n.id) || [];
       return rel.length
         ? label(heading + " · " + rel.length) +
             rel
@@ -511,7 +588,7 @@ export function mountApp(
               .join("")
         : "";
     };
-    const kids = g.nodes.filter((v) => v.parentIdx === s.sel);
+    const kids = g.all.children(n.id);
     b.innerHTML =
       (n.source.intent
         ? "<p class=intent>" + esc(n.source.intent) + "</p>"
@@ -578,10 +655,17 @@ export function mountApp(
     reader($("bigread"), name, value, type, initial);
   }
   function search() {
-    workspace.search(dialog, g, sets, kindIcon, (d) => ({
-      image: "Boxes",
-      meta: "Forma",
-    }));
+    workspace.search(
+      dialog,
+      g,
+      sets,
+      kindIcon,
+      (d) => ({
+        image: "Boxes",
+        meta: "Forma",
+      }),
+      (v) => [v.short, v.system, v.evals.status].join(" "),
+    );
   }
   function toast(t) {
     $("toast").textContent = t;
@@ -599,7 +683,6 @@ export function mountApp(
       $("fallback").select();
     }
   }
-  function halt() {}
   function dismiss() {
     unexpand();
     if (modal.open) modal.close();
@@ -615,6 +698,8 @@ export function mountApp(
     const idx = Number(v);
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
+    if (a === "retry") return draw();
+    if (a === "retry-detail") return inspector();
     if (a === "format") return reader(docEl, doc.name, doc.value, doc.type, v);
     if (a === "bigdoc")
       return bigread(doc.name, doc.value, doc.type, doc.initial);
@@ -675,7 +760,7 @@ export function mountApp(
           esc(connection) +
           " · " +
           esc(location.host) +
-          "</p><p>Refresh every two seconds, paused during dialogs and replay. " +
+          "</p><p>Refresh every two seconds, paused during dialogs. " +
           "Forma graph hash" +
           "</p>" +
           mono(g.source) +
@@ -707,14 +792,18 @@ export function mountApp(
       return header();
     }
     if (a === "back" || a === "next") {
-      storeCamera();
-      return history.go(a === "back" ? -1 : 1);
+      return nav.go(a === "back" ? -1 : 1);
     }
     if (a === "toggle") {
-      const key = g.nodes[idx].name;
+      const key = g.nodes[idx].id;
       if (openGroups.has(key)) openGroups.delete(key);
       else openGroups.add(key);
-      return sidebar();
+      nav.flush();
+      sidebar();
+      root
+        .querySelector('[data-act="toggle:' + idx + '"]')
+        ?.focus({ preventScroll: true });
+      return;
     }
     if (a === "data") {
       go(base(idx), true);
@@ -724,28 +813,19 @@ export function mountApp(
       }
       return;
     }
-    if (a === "jump") {
-      const [i, k] = v.split(",").map(Number);
-      const t = base(i);
-      t.sel = k;
-      t.focus = k;
-      insHide = false;
-      go(t, true);
-      if (compact) navHide = true;
-      insHide = false;
-      panels();
-      return;
-    }
+    if (a === "jump") return pick(Number(v.split(",")[1]), true);
     if (a === "tab") {
       go({ ...s, tab: v });
       return;
     }
     if (a === "view") {
       dismiss();
-      const q = { ...s, view: v };
+      if (v === "Overview" || v === "Guide")
+        return go({ ...base(0), view: v }, true);
+      const q = { ...s, view: v, notice: undefined };
       if (v === "Neighbors") q.focus = s.sel;
       if (v === "Thread") {
-        q.sel = n.kind === "feature" ? n.idx : s.feature;
+        q.sel = n?.kind === "feature" ? n.idx : s.feature;
         q.feature = q.sel;
         q.tab = "Details";
       }
@@ -753,8 +833,6 @@ export function mountApp(
     }
     if (a === "thread") {
       dismiss();
-      if (compact) navHide = true;
-      insHide = false;
       return go(
         { ...s, view: "Thread", sel: idx, feature: idx, tab: "Details" },
         true,
@@ -803,13 +881,15 @@ export function mountApp(
       )
         return;
       if (e.key === "Escape") {
-        halt();
         if (compact) navHide = true;
         if (host.clientWidth < 720) insHide = true;
         panels();
       }
-      if (e.key === "f" && canvas) pos(fit());
-      if (e.key === "i") {
+      if (e.key === "f" && canvas) {
+        pos(fit());
+        storeCamera();
+      }
+      if (e.key === "i" && n) {
         insHide = !insHide;
         panels();
       }
@@ -829,16 +909,20 @@ export function mountApp(
     { signal },
   );
   const resize = new ResizeObserver(() => {
-    if (compact !== host.clientWidth < 920) {
+    if (
+      compact !== host.clientWidth < 920 ||
+      mobile !== host.clientWidth < 720
+    ) {
+      mobile = host.clientWidth < 720;
       compact = host.clientWidth < 920;
       navHide = compact;
-      insHide = host.clientWidth < 720;
+      insHide = mobile;
       panels();
+      if (s) header();
     }
   });
   resize.observe(host);
-  let revision,
-    connection = "Connecting";
+  let connection = "Connecting";
   function status(message) {
     connection = message;
     const b = root.querySelector(".connection");
@@ -849,47 +933,54 @@ export function mountApp(
   }
   async function refresh() {
     try {
-      if (clock || modal.open) {
+      if (modal.open) {
         if (s) status("Paused");
         return;
       }
-      const result = await load(revision);
+      const result = await load(g);
       if (signal.aborted) return;
-      if (clock || modal.open) {
-        if (s) status("Paused");
+      if (modal.open) {
+        status("Paused");
         return;
       }
-      if (!result?.data) {
-        if (connection !== "Live") status("Live");
+      if (!result) {
+        status("Live");
         return;
       }
-      if (!result.data.length) {
-        status("No data · retrying");
-        return;
-      }
-      const previous = g,
-        scroll = $("content").scrollTop,
-        body = $("body")?.scrollTop;
-      ingest(result.data);
-      const next = decode();
-      if (!s) go(next, true);
-      else if (sets[next.i].revision === previous.revision) {
-        s = next;
-        g = sets[next.i];
-        n = g.nodes[s.sel];
-        sidebar();
+      if (result.nodes) {
+        for (const item of result.nodes) {
+          const v = g.byId.get(item.id);
+          v.evals = item.evals;
+          v.inside = item.inside;
+          v.flagged = item.flagged;
+        }
+        g.summary = result.summary;
+        if (s.view === "Overview") {
+          const scroll = $("content").scrollTop;
+          draw();
+          $("content").scrollTop = scroll;
+        } else if (n && s.tab === "Details") inspector();
       } else {
-        const same = sets[next.i].ref === previous.ref;
-        go(next, true, {
-          cam: same ? viewPos : null,
-          scroll: same ? scroll : 0,
-        });
-        if (same) $("body").scrollTop = body || 0;
-        storeCamera();
+        const url = s ? encode(g, s) : null,
+          previous = s ? snapshot() : null;
+        ingest(result.data);
+        g = sets[0];
+        g.all = hierarchy(g.nodes);
+        g.tree = hierarchy(
+          g.nodes.filter((v) => !isRecord(v) && v.kind !== "feature"),
+        );
+        g.records = g.nodes.filter(isRecord);
+        if (!nav)
+          nav = createNavigation(workspace, {
+            key: standalone ? "forma:v1:" + api : undefined,
+            snapshot,
+            restore: visit,
+          });
+        visit(url ?? nav.initial, previous ?? nav.value);
       }
-      revision = result.revision;
       status("Live");
     } catch (error) {
+      if (signal.aborted) return;
       console.error(error);
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
@@ -901,7 +992,7 @@ export function mountApp(
   return () => {
     clearTimeout(timer);
     clearTimeout(toast.timer);
-    clearInterval(clock);
+    nav?.flush();
     resize.disconnect();
     observer?.disconnect();
     dispose?.();
