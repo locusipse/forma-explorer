@@ -89,7 +89,9 @@ test("evaluation-only changes are returned without refetching details and struct
   t.mock.method(globalThis, "fetch", async (url) => ({
     ok: true,
     json: async () =>
-      url.endsWith("graph") ? structuredClone(g) : { value: ++reads },
+      new URL(url).pathname.endsWith("/graph")
+        ? structuredClone(g)
+        : { value: ++reads },
   }));
   const api = backend("https://example.test/");
   const [previous] = (await api.load()).data;

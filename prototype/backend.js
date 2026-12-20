@@ -43,7 +43,8 @@ export function backend(base, signal) {
     return current.get(key);
   }
   async function load(previous) {
-    const raw = await get("graph");
+    // Authored diagrams change with the graph revision. Poll only the summary.
+    const raw = await get(previous ? "graph" : "graph?diagrams=1");
     if (raw.forma !== "graph-view" || raw.version !== 1)
       throw Error("Unsupported graph");
     const revision = raw.hash;
@@ -52,9 +53,11 @@ export function backend(base, signal) {
       if (summary === previous.summary) return;
       return { summary, nodes: raw.nodes };
     }
+    if (previous) return load();
     cache = new Map();
     const nodes = raw.nodes.map((n) => ({
       ...n,
+      diagrams: raw.diagrams?.[n.id],
       label: n.name.split(".").pop(),
     }));
     return {

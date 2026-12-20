@@ -1,0 +1,276 @@
+import { btn, esc } from "@locusipse/ui-framework";
+
+export const authored = [
+  {
+    id: "sequence",
+    title: "UML · Sequence",
+    description: "Authored scenario · messages in specification order",
+  },
+  {
+    id: "classes",
+    title: "UML · Classes",
+    description: "Declared entities, fields and associations",
+  },
+  {
+    id: "states",
+    title: "UML · State machine",
+    description: "Authored states and event transitions",
+  },
+  {
+    id: "activity",
+    title: "UML · Activity",
+    description: "Authored steps and guarded paths",
+  },
+  {
+    id: "deployment",
+    title: "UML · Deployment",
+    description: "Declared environments, hosts and artifacts",
+  },
+];
+export function sheets(g, id) {
+  if (!authored.some((d) => d.id === id)) return [];
+  const list = [];
+  for (const node of g.nodes) {
+    const d = node.diagrams;
+    if (!d) continue;
+    if (id === "sequence") {
+      for (const value of d.sequences ?? [])
+        list.push({
+          node,
+          value,
+          id: node.id + "/" + value.id,
+          title: value.title + " · " + node.name,
+        });
+    } else {
+      const value =
+        d[
+          {
+            classes: "entities",
+            states: "stateMachine",
+            activity: "activity",
+            deployment: "deployments",
+          }[id]
+        ];
+      if (value && value.length !== 0)
+        list.push({ node, value, id: node.id, title: node.name });
+    }
+  }
+  return list;
+}
+function participant(node) {
+  return (
+    '<button class="participant" data-act="participant:' +
+    node.idx +
+    '">' +
+    esc(node.name).replaceAll(".", ".<wbr>") +
+    "</button>"
+  );
+}
+function sequence(g, scenario) {
+  const ids = [...new Set(scenario.messages.flatMap((m) => [m.from, m.to]))];
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const names = ids.map((id) => g.byId.get(id));
+  const heading = names.map(participant).join("");
+  const lines = ids
+    .map(
+      (_, i) =>
+        '<span class="life" style="left:' +
+        ((i + 0.5) * 100) / ids.length +
+        '%"></span>',
+    )
+    .join("");
+  const rows = scenario.messages
+    .map((m, i) => {
+      const a = index.get(m.from),
+        b = index.get(m.to);
+      const left = ((Math.min(a, b) + 0.5) * 100) / ids.length,
+        width = (Math.abs(b - a) * 100) / ids.length;
+      const caption =
+        m.kind === "reply"
+          ? m.label || "Reply to " + m.replyTo
+          : m.operation + (m.label ? " · " + m.label : "");
+      const title =
+        names[a].name +
+        " → " +
+        names[b].name +
+        " · " +
+        m.kind +
+        " · " +
+        caption;
+      return (
+        '<div class="exchange"><button class="message ' +
+        (m.kind === "reply"
+          ? "reply"
+          : m.kind === "signal"
+            ? "signal"
+            : "call") +
+        (a > b ? " reverse" : "") +
+        '" data-act="participant:' +
+        names[b].idx +
+        '" aria-label="' +
+        esc(title) +
+        '" title="' +
+        esc(title) +
+        '" style="margin-left:' +
+        left +
+        "%;width:" +
+        width +
+        '%"><span><b>' +
+        (i + 1) +
+        "</b> " +
+        esc(caption) +
+        "</span></button></div>"
+      );
+    })
+    .join("");
+  return (
+    '<div class="sequence" style="--actors:' +
+    ids.length +
+    '"><div class="lifelines">' +
+    heading +
+    '</div><div class="timeline">' +
+    lines +
+    rows +
+    '</div></div><p class="diagram-key">Filled arrows show calls. Dashed arrows show replies. Solid open arrows show signals. Select a message to inspect its recipient.</p>'
+  );
+}
+function behavior(b) {
+  const byId = new Map(b.steps.map((v, i) => [v.id, i]));
+  return (
+    '<div class="steps">' +
+    b.steps
+      .map(
+        (v) =>
+          '<section class="uml-step" tabindex="-1"><h3>' +
+          (v.id === b.initial ? '<span class="start">● Initial</span> ' : "") +
+          esc(v.title) +
+          "</h3>" +
+          ((v.next ?? [])
+            .map((t) =>
+              btn(
+                "transition:" + byId.get(t.to),
+                t.event +
+                  (t.guard ? " [" + t.guard + "]" : "") +
+                  " → " +
+                  b.steps[byId.get(t.to)].title,
+                "",
+                "transition",
+              ),
+            )
+            .join("") || "<small>End</small>") +
+          "</section>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function entities(list) {
+  return (
+    '<div class="steps">' +
+    list
+      .map(
+        (v) =>
+          '<section class="uml-type"><h3>' +
+          esc(v.name) +
+          "</h3>" +
+          (v.fields ?? [])
+            .map(
+              (f) =>
+                "<div>" +
+                esc(f.name) +
+                " <code>" +
+                esc(f.type) +
+                "</code>" +
+                (f.unique ? " <small>unique</small>" : "") +
+                "</div>",
+            )
+            .join("") +
+          (v.belongsTo ?? [])
+            .map((t) => "<footer>belongs to → " + esc(t) + "</footer>")
+            .join("") +
+          "</section>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function deployment(list) {
+  return (
+    '<div class="steps">' +
+    list
+      .map(
+        (d) =>
+          '<section class="host-node"><small>' +
+          esc(d.environment) +
+          "</small><h3>«node» " +
+          esc(d.host) +
+          "</h3><div>«artifact» " +
+          esc(d.artifact) +
+          "</div></section>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+export function renderSheet(g, id, sheet) {
+  const { node, value } = sheet;
+  const body =
+    id === "sequence"
+      ? sequence(g, value)
+      : id === "classes"
+        ? entities(value)
+        : id === "deployment"
+          ? deployment(value)
+          : behavior(value);
+  return (
+    '<div class="sheet"><div class="sheet-title"><h2>' +
+    esc(id === "sequence" ? value.title : node.label) +
+    "</h2>" +
+    participant(node) +
+    "</div>" +
+    body +
+    "</div>"
+  );
+}
+export const sheetStyles = `
+#content.authored{background:#f7f9fc;overflow:auto}
+.sheet{padding:clamp(12px,3vw,32px);max-width:1250px;margin:auto;color:#253750;overflow-wrap:anywhere}
+.sheet-title{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:24px}
+.sheet-title h2{font-size:19px;margin:0}
+.participant{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.4;text-align:center;background:white;border:1px solid #c9d6e5;color:#304865;font-weight:600;padding:12px 8px;border-radius:8px}
+.sheet-title .participant{color:var(--accent);background:var(--tint);border:0;padding:6px 10px;font-size:12px}
+.sequence{min-width:calc(var(--actors) * 170px);background:white;border:1px solid #dbe2ee;border-radius:12px;padding:20px 0}
+.lifelines{display:grid;grid-template-columns:repeat(var(--actors),minmax(0,1fr));position:sticky;top:0;z-index:2;background:white}
+.lifelines button{margin:0 8px}
+.timeline{position:relative;padding:20px 0 34px}
+.life{position:absolute;top:0;bottom:0;border-left:1.5px dashed #a2b3cb}
+.message{display:block;position:relative;padding:18px 8px 9px;border-bottom:2px solid currentColor;white-space:normal;line-height:1.5;color:#5241b0;font-size:13px;text-align:center;border-radius:0}
+.message span{background:#fff;padding:3px 5px;box-decoration-break:clone}
+.message b{font-size:11px;background:var(--tint);border-radius:4px;padding:2px 5px}
+.message.reply{border-bottom-style:dashed;color:#08746b}
+.message.reply b{background:#dff6ef}
+.message:after{content:"";position:absolute;bottom:-6px;right:0;border:5px solid transparent;border-left:10px solid currentColor;border-right:0}
+.message.reply:after,.message.signal:after{width:8px;height:8px;bottom:-6px;right:1px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.message.reverse:after{right:auto;left:1px;transform:rotate(180deg)}
+.message.reverse.reply:after,.message.reverse.signal:after{transform:rotate(225deg)}
+.message:hover,.participant:hover,.transition:hover{background:var(--tint)}
+.diagram-key{color:var(--dim);font-size:12px;line-height:1.6}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:23px;align-items:start}
+.steps section{border-radius:14px;padding:16px;border:1px solid #b5c5d9;background:white;box-shadow:0 3px 9px #132c5010}
+.steps h3{margin:0;font-size:15px}
+.steps .uml-type{border-radius:2px;padding:0}
+.uml-type h3,.uml-type footer{background:var(--pale);padding:12px}
+.uml-type div{padding:8px 12px;border-top:1px solid var(--line)}
+.steps .host-node{border-radius:3px;box-shadow:5px -5px #d0dae8}
+.host-node div,.transition{padding:12px;margin-top:12px;border-radius:8px;background:var(--pale);display:block;width:100%;text-align:left;white-space:normal;line-height:1.5}
+.transition{color:var(--accent)}
+.steps.routed{position:relative;margin:auto;display:block}
+.routed .uml-step,.routed .transition{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;margin:0;line-height:1.35;padding:5px}
+.routed .transition{background:#f7f9fc;color:#4c4197;font-size:13px}
+.routed .transition:hover{background:var(--tint)}
+.routed .start{margin:0 0 4px}
+.uml-step:focus{outline:2px solid var(--accent)}
+.start{color:#08746b;font-size:12px;margin-right:8px}
+.steps small{color:var(--dim);display:inline-block;margin:6px 0}
+@media(max-width:600px){.sequence{min-width:calc(var(--actors) * 110px)}.lifelines button{font-size:12px;margin:0 4px}.message{font-size:12px}.sheet{width:max-content;min-width:100%;max-width:100%}.diagram-key,.sheet-title{max-width:calc(100vw - 40px)}}
+`;

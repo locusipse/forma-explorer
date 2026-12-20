@@ -1,3 +1,4 @@
+import { authored, sheets } from "./authored.js";
 import { flows } from "./flows.js";
 // Diagrams share the graph's node identities. A collapsed edge retains every
 // concrete requirement so the inspector can explain why it appears.
@@ -41,7 +42,10 @@ export const diagrams = [
   },
 ];
 export function choices(g) {
-  return diagrams.filter((d) => d.id !== "dependencies" || g.features.length);
+  return [
+    ...diagrams.filter((d) => d.id !== "dependencies" || g.features.length),
+    ...authored.filter((d) => sheets(g, d.id).length),
+  ];
 }
 export function diagram(g, id) {
   if (id === "flow") return flows(g);

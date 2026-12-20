@@ -1,3 +1,4 @@
+import { authored, sheets } from "./authored.js";
 import { choices } from "./projections.js";
 export const isRecord = (n) =>
   ["decision", "proposal", "question"].includes(n.kind);
@@ -8,6 +9,7 @@ export function route(g, s) {
   if (isMap(s)) {
     params.set("tab", s.tab);
     if (s.view === "Map" && s.diagram) params.set("diagram", s.diagram);
+    if (s.view === "Map" && s.sheet) params.set("sheet", s.sheet);
     for (const k of ["sel", "focus", "feature"])
       if (g.nodes[s[k]]) params.set(k, g.nodes[s[k]].id);
   }
@@ -35,6 +37,15 @@ export function decode(g, base, url) {
     const id = p.get("diagram");
     if (id && id !== "scope" && choices(g).some((d) => d.id === id))
       state.diagram = id;
+    if (authored.some((d) => d.id === id)) {
+      const all = sheets(g, id);
+      if (
+        !all.length ||
+        (p.has("sheet") && !all.some((v) => v.id === p.get("sheet")))
+      )
+        return missing();
+      state.sheet = p.get("sheet") || all[0].id;
+    }
   }
   for (const k of ["sel", "focus", "feature"]) {
     if (!p.has(k)) continue;

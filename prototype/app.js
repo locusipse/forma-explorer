@@ -1,3 +1,5 @@
+import { drawBehavior } from "./behavior.js";
+import { authored, sheets, sheetStyles, renderSheet } from "./authored.js";
 import { loadContracts } from "./flows.js";
 import { decorate, diagramStyles, relationships } from "./diagram-ui.js";
 import { diagram, choices } from "./projections.js";
@@ -67,6 +69,7 @@ export function mountApp(
       analysisStyles +
       inspectorStyles +
       diagramStyles +
+      sheetStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
@@ -98,6 +101,7 @@ export function mountApp(
     return {
       cam: viewPos,
       scroll: $("content").scrollTop,
+      horizontal: $("content").scrollLeft,
       navScroll: $("navcontent").scrollTop,
       expanded: [...openGroups],
       navHide,
@@ -125,6 +129,7 @@ export function mountApp(
   }
   function go(next, reset = false, restore = null) {
     if (!restore && s) nav.flush();
+    if (next.view !== "Map" || !next.diagram) delete next.sheet;
     if (next.view === "Map" && g.nodes[next.focus])
       openGroups.add(g.nodes[next.focus].id);
     const old = s;
@@ -133,6 +138,7 @@ export function mountApp(
       !old ||
       old.view !== next.view ||
       old.diagram !== next.diagram ||
+      old.sheet !== next.sheet ||
       old.focus !== next.focus ||
       old.feature !== next.feature ||
       !!restore;
@@ -166,6 +172,7 @@ export function mountApp(
     if (redraw) {
       draw(restore?.cam, restore?.scroll);
       $("content").scrollTop = restore?.scroll || 0;
+      $("content").scrollLeft = restore?.horizontal || 0;
     } else {
       highlight();
       updatePath();
@@ -414,6 +421,8 @@ export function mountApp(
             diagram: id === "scope" ? undefined : id,
             focus: -1,
           };
+          const options = sheets(g, id);
+          next.sheet = (options.find((v) => v.node === n) || options[0])?.id;
           if (id === "scope" && n) {
             if (n.kind === "feature") return trace(n.idx);
             next.focus = g.tree.children(n.id).length ? n.idx : n.parentIdx;
@@ -421,6 +430,17 @@ export function mountApp(
           go(next, true);
         }),
       );
+      if (current && s.sheet) {
+        const list = sheets(g, s.diagram);
+        $("diagram").append(
+          choice(
+            s.diagram === "sequence" ? "Scenario" : "Owner",
+            list,
+            s.sheet,
+            (sheet) => go({ ...s, sheet, sel: -1, tab: "Details" }, true),
+          ),
+        );
+      }
       if (current && graph?.projection) explainSelection();
     }
   }
@@ -564,6 +584,21 @@ export function mountApp(
       if (signal.aborted || id !== drawId) return;
     }
     if (projected()) {
+      const sheet = sheets(g, s.diagram).find((v) => v.id === s.sheet);
+      if (sheet) {
+        $("content").className = "authored";
+        $("content").innerHTML = renderSheet(g, s.diagram, sheet);
+        if (["states", "activity"].includes(s.diagram)) {
+          const list = $("content").querySelector(".steps");
+          drawBehavior(list, sheet.value).catch(() => {
+            list.insertAdjacentHTML(
+              "beforebegin",
+              '<p role="status">Showing transitions as a list.</p>',
+            );
+          });
+        }
+        return;
+      }
       const loadedFlows = s.diagram === "flow" && !g.flowsReady;
       if (loadedFlows) {
         viewPos = cam;
@@ -897,6 +932,18 @@ export function mountApp(
       (n.source.intent
         ? "<p class=intent>" + esc(n.source.intent) + "</p>"
         : "") +
+      (n.diagrams
+        ? authored
+            .filter(
+              (d) =>
+                !(
+                  projected() === d.id &&
+                  sheets(g, d.id).find((x) => x.id === s.sheet)?.node === n
+                ) && sheets(g, d.id).some((x) => x.node === n),
+            )
+            .map((d) => btn("sheet:" + d.id, d.title, "Layers", "border wide"))
+            .join("")
+        : "") +
       (graph?.projection && ["containers", "flow", "uml"].includes(s.diagram)
         ? relationships(g, graph.projection, n)
         : "") +
@@ -1031,6 +1078,18 @@ export function mountApp(
           relationships(g, graph.projection) +
           "</div>",
       );
+    if (a === "participant") return go({ ...s, sel: idx, tab: "Details" });
+    if (a === "transition")
+      return $("content").querySelectorAll(".uml-step")[idx]?.focus();
+    if (a === "sheet") {
+      dismiss();
+      const sheet = sheets(g, v).find((x) => x.node === n);
+      if (sheet)
+        return go(
+          { ...s, view: "Map", diagram: v, sheet: sheet.id, focus: -1 },
+          true,
+        );
+    }
     if (a === "retry") return draw();
     if (a === "retry-detail") return inspector();
     if (a === "format") return reader(docEl, doc.name, doc.value, doc.type, v);

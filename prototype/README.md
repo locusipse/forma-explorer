@@ -45,10 +45,10 @@ Select a node to emphasize its incident links. For example, in Lending Desk open
 
 All projections use the existing graph. Only Data flow also fetches evaluation definitions for consumers of requirements, with up to four concurrent requests. It caches contract definitions until the graph revision changes. A failed request offers Retry so an incomplete diagram cannot look authoritative.
 
-## What sequence diagrams need
+## Authored sequences and UML
 
-A requirement expresses a dependency. Even a contract that takes and returns data leaves message order and repetition unspecified. For a first sequence view, add an ordered scenario to a feature. Give it a stable ID, a graph revision and a list of participants linked to Forma node IDs. Each message needs a unique ID, sender, receiver, operation and message kind. Link replies to calls. Validate references and show the source scenario alongside the diagram.
+Open **Map → Projection → UML · Sequence** and choose a scenario. Filled arrows show synchronous calls, solid open arrows show signals, and dashed arrows show replies. Select a participant or a message recipient for the inspector. The URL keeps the scenario and selection. A deleted scenario returns to Overview with a notice.
 
-Start with one authored success path. Add guards, alternatives, loops and parallel groups when authors can supply them. For observed sequences, map trace spans to participants, preserve parent and correlation IDs, and use event order within each participant. Keep concurrent calls separate when their relative order is unknown. Clearly identify authored scenarios and observed runs.
+The projection menu offers Classes, State machine, Activity and Deployment when Forma provides the corresponding facts. Select a transition to focus its target. The viewer also provides shortcuts in the owning node's Details panel. The initial graph request asks for diagram data. Subsequent polls request the summary and reload diagram data on a revision change. Older servers can still provide the original projections.
 
-Other UML views require their own evidence. Class diagrams need types, attributes and associations. State machines need initial states, events and guarded transitions. Deployment diagrams need a mapping of artifacts to execution environments. These facts cannot be recovered reliably from graph-view v1 alone.
+Use the Forma example generator in `examples/diagrams/lending.py` and serve the generated project with the matching Forma binary. Open `/prototype.html` for the new views. See the [Centurion integration assessment](observed-sequences.md) for execution evidence.
