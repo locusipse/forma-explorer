@@ -1,3 +1,6 @@
+import { diagram, choices } from "../projections.js";
+import { hierarchy } from "@locusipse/ui-framework";
+import { isRecord } from "../routes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -125,13 +128,21 @@ test("empty and failed impact answers are distinct and retryable", async (t) => 
   await until(() => q("#body")?.textContent.includes("No dependent features"));
 });
 
-test("all fixture threads and networks avoid shared segments and unrelated cards", async () => {
+test("all fixture diagrams, threads and networks avoid shared segments and unrelated cards", async () => {
   const { layoutNetwork } = await import("../backend.js");
   for (const name of ["lending-desk", "game-engine"]) {
     const g = fixture(name);
     g.title = name;
     const m = createModel();
     m.ingest([g]);
+    g.tree = hierarchy(
+      g.nodes.filter((v) => !isRecord(v) && v.kind !== "feature"),
+    );
+    for (const { id } of choices(g).slice(1)) {
+      const { groups, edges } = diagram(g, id);
+      for (const width of [320, 375, 730, 1120])
+        check(lanes(g, groups, width, edges));
+    }
     await layoutNetwork(g);
     check(m.project(g, { view: "Network" }));
     const queries = JSON.parse(

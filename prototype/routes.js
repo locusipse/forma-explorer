@@ -1,3 +1,4 @@
+import { choices } from "./projections.js";
 export const isRecord = (n) =>
   ["decision", "proposal", "question"].includes(n.kind);
 export const isMap = (s) =>
@@ -6,6 +7,7 @@ export function route(g, s) {
   const params = new URLSearchParams({ ref: g.ref, view: s.view });
   if (isMap(s)) {
     params.set("tab", s.tab);
+    if (s.view === "Map" && s.diagram) params.set("diagram", s.diagram);
     for (const k of ["sel", "focus", "feature"])
       if (g.nodes[s[k]]) params.set(k, g.nodes[s[k]].id);
   }
@@ -28,7 +30,12 @@ export function decode(g, base, url) {
   )
     return missing();
   state.view = view;
-  if (view === "Map") state.sel = state.focus = -1;
+  if (view === "Map") {
+    state.sel = state.focus = -1;
+    const id = p.get("diagram");
+    if (id && id !== "scope" && choices(g).some((d) => d.id === id))
+      state.diagram = id;
+  }
   for (const k of ["sel", "focus", "feature"]) {
     if (!p.has(k)) continue;
     const v = g.byId.get(p.get(k));

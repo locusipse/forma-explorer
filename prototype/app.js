@@ -1,3 +1,6 @@
+import { loadContracts } from "./flows.js";
+import { decorate, diagramStyles, relationships } from "./diagram-ui.js";
+import { diagram, choices } from "./projections.js";
 import { metadata, panel, inspectorStyles, healthStyles } from "./inspector.js";
 import {
   columnsFor,
@@ -63,6 +66,7 @@ export function mountApp(
       styles +
       analysisStyles +
       inspectorStyles +
+      diagramStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
@@ -128,6 +132,7 @@ export function mountApp(
       reset ||
       !old ||
       old.view !== next.view ||
+      old.diagram !== next.diagram ||
       old.focus !== next.focus ||
       old.feature !== next.feature ||
       !!restore;
@@ -156,8 +161,8 @@ export function mountApp(
     sidebar();
     if (restore?.navScroll != null)
       $("navcontent").scrollTop = restore.navScroll;
+    if (redraw) graph = null;
     top();
-    inspector();
     if (redraw) {
       draw(restore?.cam, restore?.scroll);
       $("content").scrollTop = restore?.scroll || 0;
@@ -166,6 +171,7 @@ export function mountApp(
       updatePath();
       if (canvas && old.sel !== s.sel) reveal();
     }
+    inspector();
     nav.write(encode(g, s), !restore && !!old);
     header();
   }
@@ -179,11 +185,28 @@ export function mountApp(
     storeCamera();
     $("nav").hidden = navHide;
   }
+  function projected() {
+    return s.view === "Map" && s.diagram;
+  }
+  function visibleIndex() {
+    return graph?.projection?.owner.get(n?.id)?.idx ?? s.sel;
+  }
   function highlight() {
     $("selected").textContent =
       '.card[data-id="' +
-      s.sel +
+      visibleIndex() +
       '"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 0 5px var(--tint),0 4px 12px #20355214;background:var(--pale)}';
+    const anchor = graph?.projection?.owner.get(n?.id);
+    if (
+      anchor &&
+      graph.projection.edges.some(
+        (e) => e.from === anchor.id || e.to === anchor.id,
+      )
+    ) {
+      $("selected").textContent +=
+        ` .surface path[data-from]:not([data-from="${anchor.idx}"]):not([data-to="${anchor.idx}"]){opacity:.18}
+ .surface path:is([data-from="${anchor.idx}"],[data-to="${anchor.idx}"]){stroke-width:2.5}`;
+    }
   }
   function header() {
     const brand = "Forma";
@@ -313,6 +336,7 @@ export function mountApp(
       item.scrollIntoView({ block: "nearest" });
   }
   function top() {
+    const current = projected() && choices(g).find((d) => d.id === s.diagram);
     const items = [
       ["Overview", "Boxes"],
       ...(g.tree.children().length ? [["Map", "Layers"]] : []),
@@ -323,7 +347,9 @@ export function mountApp(
     ];
     const heading =
       s.view === "Map"
-        ? g.nodes[s.focus]?.name || g.name
+        ? current
+          ? g.name
+          : g.nodes[s.focus]?.name || g.name
         : s.view === "Neighbors"
           ? g.nodes[s.focus].name
           : s.view === "Thread"
@@ -331,9 +357,11 @@ export function mountApp(
             : g.name;
     const sub =
       s.view === "Map"
-        ? "Architecture · " +
-          g.tree.children(g.nodes[s.focus]?.id).length +
-          " at this level"
+        ? current
+          ? current.description
+          : "Architecture · " +
+            g.tree.children(g.nodes[s.focus]?.id).length +
+            " at this level"
         : s.view === "Thread"
           ? "Feature dependencies"
           : s.view === "Neighbors"
@@ -373,12 +401,55 @@ export function mountApp(
         (n && n !== scope && g.tree.children(n.id).length
           ? btn("drill:" + n.idx, "Open " + n.label, "Layers")
           : "");
-      if (controls)
-        $("head").insertAdjacentHTML(
-          "beforeend",
-          '<div class="scopebar">' + controls + "</div>",
-        );
+      $("head").insertAdjacentHTML(
+        "beforeend",
+        '<div class="scopebar" id="diagram">' +
+          (current ? '<span id="representation"></span>' : controls) +
+          "</div>",
+      );
+      $("diagram").prepend(
+        choice("Projection", choices(g), s.diagram || "scope", (id) => {
+          const next = {
+            ...s,
+            diagram: id === "scope" ? undefined : id,
+            focus: -1,
+          };
+          if (id === "scope" && n) {
+            if (n.kind === "feature") return trace(n.idx);
+            next.focus = g.tree.children(n.id).length ? n.idx : n.parentIdx;
+          }
+          go(next, true);
+        }),
+      );
+      if (current && graph?.projection) explainSelection();
     }
+  }
+  function explainSelection() {
+    const el = $("representation");
+    if (!el) return;
+    if (
+      ["containers", "flow", "uml"].includes(s.diagram) &&
+      graph.projection.edges.length &&
+      !$("diagram").querySelector('[data-act="links"]')
+    ) {
+      $("diagram").insertAdjacentHTML(
+        "beforeend",
+        btn(
+          "links",
+          graph.projection.edges.length +
+            (s.diagram === "flow" ? " flow" : " link") +
+            (graph.projection.edges.length === 1 ? "" : "s"),
+          "Route",
+        ),
+      );
+    }
+    if (!n) return;
+    const v = graph.projection.owner.get(n.id);
+    el.textContent = !v
+      ? "Selection outside this diagram"
+      : v !== n
+        ? "Shown in " + v.name
+        : "";
   }
   function updatePath() {
     if (!$("path") || !graph?.members || !n) return;
@@ -492,7 +563,44 @@ export function mountApp(
       }
       if (signal.aborted || id !== drawId) return;
     }
-    if (s.view === "Map" || s.view === "Thread") {
+    if (projected()) {
+      const loadedFlows = s.diagram === "flow" && !g.flowsReady;
+      if (loadedFlows) {
+        viewPos = cam;
+        const target = g;
+        const current = () => !signal.aborted && id === drawId;
+        $("content").innerHTML =
+          '<div class="load-state" role="status">Reading data contracts…</div>';
+        try {
+          await loadContracts(target, query, current);
+          if (!current()) return;
+          target.flowsReady = true;
+        } catch {
+          if (current())
+            $("content").innerHTML =
+              '<div class="load-state" role="alert">Could not load all data contracts. ' +
+              btn("retry", "Retry", "Activity", "border") +
+              "</div>";
+          return;
+        }
+      }
+      const projection = diagram(g, s.diagram);
+      if (!projection.groups.length) {
+        $("content").innerHTML =
+          '<div class="load-state">No declared data flows. Add contract inputs, outputs or explicit read or write access to a requirement.</div>';
+        return;
+      }
+      graph = lanes(
+        g,
+        projection.groups,
+        $("content").clientWidth,
+        projection.edges,
+      );
+      graph.projection = projection;
+      if (loadedFlows && s.tab === "Details" && n) inspector();
+      highlight();
+      explainSelection();
+    } else if (s.view === "Map" || s.view === "Thread") {
       const thread = s.view === "Thread",
         scope = g.nodes[s.focus],
         feature = g.nodes[s.feature];
@@ -556,6 +664,7 @@ export function mountApp(
       kindIcon,
     );
     if (graph.bands) paintBands(canvas, graph.bands);
+    if (graph.projection) decorate(canvas, graph, s.diagram);
     pos(graph.initial);
     storeCamera();
     let cw = canvas.clientWidth,
@@ -630,7 +739,7 @@ export function mountApp(
   }
   function reveal(force = false) {
     if (!n) return;
-    const v = graph?.nodes.find((v) => v.idx === n.idx);
+    const v = graph?.nodes.find((v) => v.idx === visibleIndex());
     if (!v) return;
     const { zoom: z, x, y } = viewPos;
     if (
@@ -773,9 +882,23 @@ export function mountApp(
         : "";
     };
     const kids = g.all.children(n.id);
+    const rolled =
+      projected() && graph?.projection
+        ? graph.projection.edges
+            .filter((e) => e.from === n.id || e.to === n.id)
+            .flatMap((e) =>
+              (e.sources || []).filter(
+                (r) => r.from !== e.from || r.to !== e.to,
+              ),
+            )
+        : [];
+
     b.innerHTML =
       (n.source.intent
         ? "<p class=intent>" + esc(n.source.intent) + "</p>"
+        : "") +
+      (graph?.projection && ["containers", "flow", "uml"].includes(s.diagram)
+        ? relationships(g, graph.projection, n)
         : "") +
       (g.tree.children(n.id).length && !(s.view === "Map" && s.focus === s.sel)
         ? btn("drill:" + n.idx, "Open architecture", "Layers", "primary wide")
@@ -806,6 +929,19 @@ export function mountApp(
               "textlink",
             ),
           )
+        : "") +
+      (rolled.length && !["containers", "uml"].includes(s.diagram)
+        ? label("Nested requirements · " + rolled.length) +
+          rolled
+            .map((e) =>
+              btn(
+                "focus:" + g.byId.get(e.from).idx,
+                g.byId.get(e.from).name + " → " + g.byId.get(e.to).name,
+                "",
+                "textlink wide",
+              ),
+            )
+            .join("")
         : "") +
       metadata(g, n) +
       (n.source.status ? field("Status", esc(n.source.status)) : "") +
@@ -888,6 +1024,13 @@ export function mountApp(
     const idx = Number(v);
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
+    if (a === "links" && graph?.projection)
+      return dialog(
+        s.diagram === "flow" ? "Declared data flows" : "Diagram links",
+        '<div class="rel-list">' +
+          relationships(g, graph.projection) +
+          "</div>",
+      );
     if (a === "retry") return draw();
     if (a === "retry-detail") return inspector();
     if (a === "format") return reader(docEl, doc.name, doc.value, doc.type, v);
@@ -1030,9 +1173,22 @@ export function mountApp(
       if (v === "Map") {
         if (s.view === "Map") return;
         if (!n || isRecord(n)) return drill(-1);
-        return drill(g.tree.children(n.id).length ? n.idx : n.parentIdx);
+        if (n.kind === "feature")
+          return go(
+            { ...s, view: "Map", diagram: "dependencies", focus: -1 },
+            true,
+          );
+        return go(
+          {
+            ...s,
+            view: "Map",
+            diagram: undefined,
+            focus: g.tree.children(n.id).length ? n.idx : n.parentIdx,
+          },
+          true,
+        );
       }
-      const q = { ...s, view: v, notice: undefined };
+      const q = { ...s, diagram: undefined, view: v, notice: undefined };
       if (v === "Network" && !n) q.sel = base(0).sel;
       if (v === "Neighbors") q.focus = s.sel;
       if (v === "Thread") {
@@ -1106,7 +1262,7 @@ export function mountApp(
         const ns = graph.nodes;
         pick(
           ns[
-            (ns.findIndex((v) => v.idx === s.sel) +
+            (ns.findIndex((v) => v.idx === visibleIndex()) +
               (e.key === "ArrowDown" ? 1 : -1) +
               ns.length) %
               ns.length

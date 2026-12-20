@@ -4,6 +4,10 @@ export const analysisStyles = `
 .scopebar button,.routebar button{flex:none;color:var(--accent);font-weight:550;padding:5px 8px;background:var(--tint);border-radius:6px}
 .scopebar .choice{margin:0;display:flex;align-items:center;gap:8px;min-width:0}
 .scopebar select{max-width:min(300px,55vw);text-overflow:ellipsis}
+#diagram{flex-wrap:wrap}
+#diagram .choice{flex:none}
+#representation{overflow-wrap:anywhere}
+#representation:empty{display:none}
 .routebar:empty{display:none}
 .routebar svg{flex:none}
 .world .lane-title{position:absolute;pointer-events:none;white-space:nowrap;font-size:14px;color:#524588;font-weight:650;background:#f8f7fc;padding:3px 7px;border-radius:5px}

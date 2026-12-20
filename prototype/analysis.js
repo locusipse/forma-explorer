@@ -70,7 +70,7 @@ export function mapGroups(g, scope, answer) {
 
 export const columnsFor = (width) =>
   Math.max(1, Math.floor((width - 12) / 178));
-export function lanes(g, groups, width) {
+export function lanes(g, groups, width, requirements = g.edges) {
   const columns = columnsFor(width);
 
   const nodes = [],
@@ -104,7 +104,7 @@ export function lanes(g, groups, width) {
     }
     y += Math.ceil(items.length / columns) * 106 + 48;
   }
-  const edges = g.edges.filter(
+  const edges = requirements.filter(
     (e) => e.kind === "requires" && ids.has(e.from) && ids.has(e.to),
   );
   const result = routeRows(nodes, edges, { header: 34 });
