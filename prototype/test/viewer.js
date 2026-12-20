@@ -17,6 +17,7 @@ export function viewer(
 ) {
   const dom = new JSDOM('<div id="host"></div>', {
     url: "https://localhost/prototype.html" + hash,
+    pretendToBeVisual: true,
     runScripts: "dangerously",
   });
   const w = dom.window;

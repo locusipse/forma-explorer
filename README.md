@@ -12,6 +12,12 @@ npm run build
 forma serve /path/to/project --page "$PWD/dist"
 ```
 
+Forma Explorer pauses automatic reads when the tab is hidden or after five
+seconds without input. Returning to the tab or interacting with it resumes
+updates. By default, `forma serve` exits after five minutes without a request,
+starting at launch or when the last response finishes. Run the same command
+again to reopen a saved link. Use `--idle-exit 0` for continuous serving.
+
 Open [Forma Explorer](http://127.0.0.1:7457/). Both the root and existing links to `/prototype.html` load the same viewer. Serve only dist. With a sibling Forma checkout, `make -C ../forma build-explorer EXPLORER_DIR="$PWD"` packages the page into the CLI. Run `../forma/bin/forma serve /path/to/project` to use the embedded page.
 
 ## Verify

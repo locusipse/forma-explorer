@@ -163,3 +163,52 @@ test("failed inspectors retry without refetching the graph", async (t) => {
   assert.equal(calls.filter((x) => !x).length, 1);
   close();
 });
+
+test("hidden pages pause reads, resume once and preserve navigation", async (t) => {
+  const { mount, q, calls, w, until, click } = viewer(t);
+  const close = mount();
+  await until(() => q("#intent")?.textContent === "Product guide");
+  click("focus:0");
+  await until(() => q("#body"));
+  const selected = w.location.hash;
+  const visible = (value) => {
+    Object.defineProperty(w.document, "hidden", { value: !value, configurable: true });
+    w.document.dispatchEvent(new w.Event("visibilitychange"));
+  };
+  visible(false);
+  const count = calls.length;
+  await new Promise((r) => setTimeout(r, 2200));
+  assert.equal(calls.length, count);
+  visible(true);
+  visible(true);
+  await until(() => q(".connection")?.textContent.includes("Live"));
+  assert.equal(calls.length, count + 1);
+  assert.equal(w.location.hash, selected);
+  close();
+  visible(false);
+  visible(true);
+  assert.equal(calls.length, count + 1);
+});
+
+test("automatic refresh cannot keep an untouched tab awake", async (t) => {
+  const { mount, q, calls, w, until } = viewer(t);
+  const later = w.setTimeout.bind(w);
+  let expire;
+  w.setTimeout = (fn, ms, ...args) => {
+    if (ms === 5000) {
+      expire = fn;
+      return 0;
+    }
+    return later(fn, ms, ...args);
+  };
+  t.after(mount());
+  await until(() => q(".connection")?.textContent.includes("Live"));
+  const reads = calls.length;
+  expire();
+  assert.match(q(".connection").textContent, /Paused/);
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.equal(calls.length, reads);
+  w.dispatchEvent(new w.Event("focus"));
+  await until(() => q(".connection")?.textContent.includes("Live"));
+  assert.equal(calls.length, reads + 1);
+});
