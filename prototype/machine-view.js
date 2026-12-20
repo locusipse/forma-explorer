@@ -1,0 +1,110 @@
+import { esc } from "@locusipse/ui-framework";
+import { analyzeMachine } from "./conformance.js";
+import { behavior } from "./authored.js";
+import { drawBehavior } from "./behavior.js";
+import { compare } from "./observation.js";
+import { evidence } from "./compare.js";
+import { viewport } from "./execution.js";
+
+function entry({ from, to, event, rule, issue }) {
+  const label = rule
+    ? rule.event + (rule.guard ? " [" + rule.guard + "]" : "")
+    : event.type;
+  const targets = to ? " → " + esc(to.title) : "";
+  return `<button class="audit-event ${issue ? "audit-error" : ""}" data-act="transition:${from.index}"><b>#${event.seq} · ${esc(issue ?? label)}</b>
+ <span>${esc(from.title)}${targets}</span>
+ <small>${issue ? esc(label) + " · " : ""}${esc(event.type)}${event.key ? " · " + esc(event.key) : ""}</small>
+ ${
+   issue
+     ? `<small>Expected · ${
+         from.next
+           .filter((t) => !t.deviation)
+           .map((t) => esc(t.event + (t.guard ? " [" + t.guard + "]" : "")))
+           .join(", ") || "No outgoing transition"
+       }</small>`
+     : ""
+ }</button>`;
+}
+function stateLinks(states, category) {
+  return states
+    .map(
+      (s) =>
+        `<button class="audit-link ${category}" data-act="transition:${s.index}">${esc(s.title)}</button>`,
+    )
+    .join("");
+}
+export function drawMachine(slot, g, sheet, data) {
+  const model = data ? compare(g, sheet, data) : analyzeMachine(sheet.value);
+  const issues = model.issues ?? [];
+  const outcome = !data
+    ? "Authored machine"
+    : issues.length
+      ? issues.length +
+        " run " +
+        (issues.length === 1 ? "deviation" : "deviations")
+      : model.live
+        ? "Matches so far"
+        : "Run matches";
+  const failures = issues.filter((v) => v.issue === "Unhandled failure").length;
+  const unexpected = issues.filter(
+    (v) => v.issue === "Unexpected transition",
+  ).length;
+  const summary = data
+    ? `<div class="audit-totals"><span>${model.steps.filter((s) => s.visits).length} / ${model.steps.length} states visited</span><span>${unexpected} unexpected transition${unexpected === 1 ? "" : "s"}</span><span>${failures} unhandled failure${failures === 1 ? "" : "s"}</span><span>${model.unreachable.length} unreachable</span></div>`
+    : "";
+  const report = `${issues.length ? "<b>Run deviations</b>" + issues.map(entry).join("") : ""}
+ ${model.unreachable.length ? "<b>Unreachable from start</b>" + stateLinks(model.unreachable, "audit-warning") : ""}
+ ${model.unvisited?.length ? `<details data-run="unvisited"><summary>Reachable but unvisited · ${model.unvisited.length}</summary>${stateLinks(model.unvisited, "")}</details>` : ""}
+ ${data ? "<b>Recorded path</b>" + model.trail.map(entry).join("") : "<b>Authored states</b>" + stateLinks(model.steps, "")}`;
+  const old = slot.querySelector(".state-board");
+  const restore =
+    old && slot.querySelector(".audit")?.dataset.run === data?.run.id
+      ? {
+          scale: old.dataset.scale,
+          x: old.scrollLeft,
+          y: old.scrollTop,
+          trail: slot.querySelector("aside").scrollTop,
+        }
+      : null;
+  slot.innerHTML = `<div class="sheet execution trace-comparison audit" data-run="${esc(data?.run.id ?? "")}">
+ <div class="trace-summary"><div><h2>${esc(sheet.node.label || sheet.node.name)}</h2>${data ? esc(data.run.workflow.name) + " · " + esc(data.run.status.replaceAll("_", " ")) + " · Parent workflow" : "Select a mapped Centurion run to compare transitions."}</div><strong class="${issues.length ? "failed" : data ? "matched" : ""}">${outcome}</strong></div>
+ ${summary}
+ <div class="state-stage"><div class="state-pane"><div class="state-tools"><button data-zoom="fit">Fit width</button><button data-zoom="out" aria-label="Zoom out">−</button><output></output><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="current">${data ? "Current state" : "Start"}</button></div>
+ <div class="state-board">${behavior(model)}</div><p class="trace-note">${data ? "Green marks observed transitions. Dashed red paths are absent from the model. " : ""}Amber marks states with no path from the initial state.</p></div>
+ <aside>${report}</aside></div>
+ ${data ? evidence({ ...data.run, events: data.events }) : ""}</div>`;
+  const stage = slot.querySelector(".state-stage"),
+    list = stage.querySelector(".steps");
+  drawBehavior(list, model, "states")
+    .then(() => {
+      if (!list.isConnected) return;
+      viewport(stage, list, restore);
+      if (!restore && issues.length) {
+        const problem = list.querySelector(".problem");
+        const board = stage.querySelector(".state-board");
+        if (problem) {
+          const box = board.getBoundingClientRect(),
+            target = problem.getBoundingClientRect();
+          board.scrollBy?.(
+            target.x - box.x + (target.width - box.width) / 2,
+            target.y - box.y + (target.height - box.height) / 2,
+          );
+        }
+      }
+    })
+    .catch(() => list.setAttribute("aria-label", "Transitions"));
+}
+export const machineStyles = `
+.audit-totals{display:flex;flex-wrap:wrap;gap:8px 20px;color:#405272;padding:12px 14px;border:1px solid #e1e6f0;border-radius:10px;background:white;font-size:13px}
+.audit aside>b,.audit aside summary{display:block;margin:9px 0 6px;font-size:13px;color:#394967}
+.audit aside summary{cursor:pointer;color:var(--accent);display:list-item}
+.audit-event span{display:block;margin-top:4px}
+.audit .state-stage aside .audit-error,.audit .routed .deviation{background:#ffecef;color:#a92c42;border-radius:8px}
+.audit .state-stage aside .audit-warning,.audit .steps .unreachable{border:1px dashed #c59130;background:#fff5da;color:#795415;border-radius:10px}
+.audit .steps .visited:not(.unreachable){border-color:#51a995;background:#e6f7f1}
+.audit .steps .problem{box-shadow:0 0 0 3px #d35569}
+.audit .routed .traversed{color:#086b57;background:#e5f6f0}
+.audit .state-stage aside button:hover{box-shadow:inset 0 0 0 2px var(--accent)}
+.audit .state-stage aside{max-height:76vh}
+.audit .uml-step:focus{outline:3px solid var(--accent);outline-offset:4px}
+@container(max-width:700px){.audit .state-stage aside{grid-row:1;max-height:220px}.audit-totals{display:grid;grid-template-columns:1fr 1fr}}`;

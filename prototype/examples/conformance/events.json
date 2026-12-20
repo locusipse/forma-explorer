@@ -1,0 +1,20 @@
+[
+ {"type":"activity.completed","key":"order","event":"reserved","to":"held"},
+ {"type":"children.requested","key":"holds","event":"check","to":"checking"},
+ {"type":"children.resolved","key":"holds","outcome":"success","event":"settled","guard":"all ready","to":"ready"},
+ {"type":"children.resolved","key":"holds","outcome":"failure","event":"settled","guard":"partial","to":"cleanup"},
+ {"type":"activity.completed","key":"commit","event":"committed","to":"committed"},
+ {"type":"workflow.completed","event":"complete","to":"done"},
+ {"type":"activity.failed","key":"commit","event":"commit failed","to":"cleanup"},
+ {"type":"activity.retry_scheduled","event":"retry","to":"cleanup"},
+ {"type":"activity.failed","key":"rollback/holds/catalog/reserve/release","event":"exhausted","to":"blocked"},
+ {"type":"interaction.requested","event":"ask","to":"review"},
+ {"type":"interaction.answered","outcome":"approve","event":"approved","to":"resuming"},
+ {"type":"interaction.answered","outcome":"reject","event":"declined","to":"cleanup"},
+ {"type":"activity.failed","key":"rollback/holds/catalog/reserve/release/resume","event":"manual retry failed","to":"cleanup"},
+ {"type":"activity.completed","key":"rollback/holds/pricing/reserve/release","event":"released","to":"cleanup"},
+ {"type":"activity.completed","key":"rollback/holds/catalog/reserve/release","event":"released","to":"cleanup"},
+ {"type":"activity.completed","key":"rollback/holds/catalog/reserve/release/resume","event":"released","to":"cleanup"},
+ {"type":"activity.completed","key":"rollback/order/release","event":"released","to":"cleanup"},
+ {"type":"workflow.failed","event":"stop","to":"failed"}
+]

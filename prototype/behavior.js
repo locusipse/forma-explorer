@@ -5,13 +5,22 @@ import { esc } from "@locusipse/ui-framework";
 // A late layout can only replace its own, still-mounted list.
 export async function drawBehavior(list, model, diagram) {
   const positions = new Map(model.steps.map((s, i) => [s.id, i]));
-  const edges = [];
+  const edges = [],
+    tones = new Map();
   const children = model.steps.map((v, i) => {
     for (const t of v.next ?? []) {
       const text =
         t.event +
         (t.count > 1 ? " ×" + t.count : "") +
         (t.guard ? " [" + t.guard + "]" : "");
+      tones.set(
+        "e" + edges.length,
+        t.deviation
+          ? "deviation"
+          : t.count && model.trail && model.issues
+            ? "traversed"
+            : "",
+      );
       edges.push({
         id: "e" + edges.length,
         sources: ["n" + i],
@@ -60,6 +69,13 @@ export async function drawBehavior(list, model, diagram) {
     labels = "",
     nodes = "";
   for (const edge of layout.edges ?? []) {
+    const tone = tones.get(edge.id);
+    const ink =
+      tone === "deviation"
+        ? 'stroke="#c83954" stroke-dasharray="6 4"'
+        : tone
+          ? 'stroke="#13826c"'
+          : "";
     for (const section of edge.sections) {
       const points = [
         section.startPoint,
@@ -67,14 +83,18 @@ export async function drawBehavior(list, model, diagram) {
         section.endPoint,
       ];
       arrows +=
-        '<polyline points="' +
+        "<polyline " +
+        ink +
+        ' points="' +
         points.map((p) => p.x + "," + p.y).join(" ") +
         '" marker-end="url(#transition-tip)"/>';
     }
     const t = edge.labels[0],
       dest = Number(edge.targets[0].slice(1));
     labels +=
-      '<button class="transition" style="' +
+      '<button class="transition ' +
+      tone +
+      '" style="' +
       rect(t) +
       '" data-act="transition:' +
       dest +
@@ -90,6 +110,8 @@ export async function drawBehavior(list, model, diagram) {
     nodes +=
       '<section class="uml-step ' +
       esc(kind) +
+      (step.unreachable ? " unreachable" : step.visits ? " visited" : "") +
+      (step.issue ? " problem" : "") +
       (step.current ? " current" : "") +
       '" style="' +
       rect(c) +
@@ -105,11 +127,13 @@ export async function drawBehavior(list, model, diagram) {
       "<h3>" +
       esc(step.title) +
       "</h3>" +
-      (step.visits
-        ? `<small>${step.visits} ${step.visits === 1 ? "visit" : "visits"}${step.current ? (step.terminal ? " · ◉ End" : " · Current") : ""}</small>`
-        : !step.next?.length
-          ? "<small>◉ End</small>"
-          : "") +
+      (step.unreachable
+        ? "<small>Unreachable</small>"
+        : step.visits
+          ? `<small>${step.visits} ${step.visits === 1 ? "visit" : "visits"}${step.current ? (step.terminal ? " · ◉ End" : " · Current") : ""}</small>`
+          : !step.next?.length
+            ? "<small>◉ End</small>"
+            : "") +
       "</section>";
   }
   list.classList.add("routed");

@@ -1,3 +1,4 @@
+import { drawMachine, machineStyles } from "./machine-view.js";
 import { comparison, comparisonStyles } from "./compare.js";
 import { compare } from "./observation.js";
 import { drawExecution } from "./execution.js";
@@ -73,6 +74,7 @@ export function mountApp(
       inspectorStyles +
       diagramStyles +
       sheetStyles +
+      machineStyles +
       comparisonStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
@@ -132,6 +134,12 @@ export function mountApp(
     }
     go(next, true, next.notice ? {} : value || {});
   }
+  function linkedSheets(old, next) {
+    const m = (runs.get(old.run) ?? discovered.get(old.run))?.mapping;
+    if (!m?.stateMachine) return false;
+    const ids = [m.stateMachine.owner, m.feature + "/" + m.scenario];
+    return ids.includes(old.sheet) && ids.includes(next.sheet);
+  }
   function go(next, reset = false, restore = null) {
     if (!restore && s) nav.flush();
     if (next.view !== "Map" || !next.diagram) delete next.sheet;
@@ -141,8 +149,12 @@ export function mountApp(
     if (
       next.view !== "Map" ||
       !["sequence", "states", "activity"].includes(next.diagram) ||
-      !next.sheet?.includes("/") ||
-      (old && old.sheet !== next.sheet && old.run === next.run && !restore)
+      !next.sheet ||
+      (old &&
+        old.sheet !== next.sheet &&
+        old.run === next.run &&
+        !restore &&
+        !linkedSheets(old, next))
     )
       delete next.run;
     const redraw =
@@ -356,6 +368,7 @@ export function mountApp(
       item.scrollIntoView({ block: "nearest" });
   }
   function renderRun(sheet, data) {
+    if (sheet.machine) return drawMachine($("content"), g, sheet, data);
     if (sheet.derived) drawExecution($("content"), g, s.diagram, sheet, data);
     else $("content").innerHTML = comparison(g, sheet, data);
   }
@@ -380,9 +393,19 @@ export function mountApp(
     if (!Array.isArray(index?.runs)) return;
     const prior = discovered.get(s.run);
     discovered.clear();
+    const findings = new Map();
     for (const data of index.runs) {
       try {
-        compare(g, sheet, data);
+        const comparison = compare(g, sheet, data);
+        if (sheet.machine)
+          findings.set(
+            data.run.id,
+            comparison.issues.length
+              ? [...new Set(comparison.issues.map((i) => i.issue))].join(", ")
+              : comparison.live
+                ? "Matches so far"
+                : "Run matches",
+          );
         discovered.set(data.run.id, data);
       } catch {
         continue;
@@ -393,7 +416,7 @@ export function mountApp(
       latest &&
       !runs.has(s.run) &&
       JSON.stringify(prior) !== JSON.stringify(latest) &&
-      (!sheet.derived ||
+      (!(sheet.derived || sheet.machine) ||
         !prior ||
         prior.run.last !== latest.run.last ||
         JSON.stringify(prior.children) !== JSON.stringify(latest.children) ||
@@ -434,6 +457,7 @@ export function mountApp(
             " · " +
             run.id.slice(-6) +
             " · " +
+            (findings.has(run.id) ? findings.get(run.id) + " · " : "") +
             (retries
               ? retries + (retries === 1 ? " retry · " : " retries · ")
               : "") +
@@ -481,7 +505,9 @@ export function mountApp(
         ? current
           ? s.run
             ? s.diagram === "states"
-              ? "Observed transitions for one Centurion event stream"
+              ? s.sheet.includes("/")
+                ? "Observed transitions for one Centurion event stream"
+                : "Authored states compared with Centurion events"
               : s.diagram === "activity"
                 ? "Sequence actions and recorded Centurion outcomes"
                 : "Authored scenario compared with recorded Centurion events"
@@ -542,7 +568,13 @@ export function mountApp(
             focus: -1,
           };
           const options = sheets(g, id);
+          const mapping = (runs.get(s.run) ?? discovered.get(s.run))?.mapping;
+          const linked =
+            id === "states"
+              ? mapping?.stateMachine?.owner
+              : mapping?.feature + "/" + mapping?.scenario;
           next.sheet = (
+            (s.run && options.find((v) => v.id === linked)) ||
             (s.run && options.find((v) => v.id === s.sheet)) ||
             options.find((v) => v.node === n && !v.derived) ||
             options.find((v) => !v.derived) ||
@@ -565,7 +597,13 @@ export function mountApp(
             s.sheet,
             (sheet) =>
               go(
-                { ...s, sheet, run: undefined, sel: -1, tab: "Details" },
+                {
+                  ...s,
+                  sheet,
+                  run: linkedSheets(s, { sheet }) ? s.run : undefined,
+                  sel: -1,
+                  tab: "Details",
+                },
                 true,
               ),
           ),
@@ -573,7 +611,8 @@ export function mountApp(
       }
       if (
         current &&
-        (s.diagram === "sequence" ||
+        (s.diagram === "states" ||
+          s.diagram === "sequence" ||
           sheets(g, s.diagram).some((v) => v.id === s.sheet && v.derived))
       ) {
         $("diagram").insertAdjacentHTML(
@@ -782,6 +821,7 @@ export function mountApp(
           }
           return;
         }
+        if (sheet.machine) return drawMachine($("content"), g, sheet);
         if (sheet.derived)
           return drawExecution($("content"), g, s.diagram, sheet);
         $("content").innerHTML = renderSheet(g, s.diagram, sheet);

@@ -112,7 +112,7 @@ export function lifecycle(run, fallbacks = new Set()) {
   }
   return { initial: steps[0].id, steps, trail };
 }
-function viewport(stage, list, restore) {
+export function viewport(stage, list, restore) {
   const board = stage.querySelector(".state-board");
   const controls = stage.querySelector(".state-tools");
   const width = parseFloat(list.style.width);

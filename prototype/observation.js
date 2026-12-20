@@ -1,3 +1,4 @@
+import { replayMachine } from "./conformance.js";
 import { compensable, rollback } from "./rollback.js";
 function eventsOf(history) {
   return history.map((e) => ({
@@ -71,14 +72,15 @@ export function validate(data) {
     ![
       m?.graph,
       m?.product,
-      m?.feature,
-      m?.scenario,
       m?.workflow?.name,
       run?.id,
       run?.workflow?.id,
     ].every(text) ||
-    !Array.isArray(m.bindings) ||
-    !m.bindings.length
+    (!text(m.stateMachine?.owner) &&
+      (!text(m.feature) ||
+        !text(m.scenario) ||
+        !Array.isArray(m.bindings) ||
+        !m.bindings.length))
   )
     throw Error("Missing run or scenario mapping.");
   if (
@@ -193,6 +195,13 @@ export function compare(g, sheet, data) {
   const { mapping: m, run, events } = data;
   if (m.graph !== g.revision || m.product !== g.ref)
     throw Error("This observation is mapped to another graph revision.");
+  if (sheet.machine) {
+    if (m.stateMachine?.owner !== sheet.node.id)
+      throw Error("This run is not mapped to the selected state machine.");
+    return replayMachine(sheet.value, m.stateMachine, events, active(run));
+  }
+  if (!Array.isArray(m.bindings) || !m.bindings.length)
+    throw Error("No sequence mapping for this observation.");
   if (sheet.node.id !== m.feature || sheet.value.id !== m.scenario)
     throw Error("This observation belongs to another scenario.");
   const messages = sheet.value.messages;

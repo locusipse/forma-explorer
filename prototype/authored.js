@@ -52,7 +52,13 @@ export function sheets(g, id) {
           }[id]
         ];
       if (value && value.length !== 0)
-        list.push({ node, value, id: node.id, title: node.name });
+        list.push({
+          node,
+          value,
+          id: node.id,
+          title: node.name,
+          machine: id === "states",
+        });
     }
   }
   if (["states", "activity"].includes(id)) {

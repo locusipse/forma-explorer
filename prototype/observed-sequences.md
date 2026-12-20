@@ -111,3 +111,17 @@ The state machine for a scenario summarizes one recorded event stream. Select th
 The activity view derives control flow from sequence messages. Horizontal bars delimit parallel branches. Decision guards come from the scenario. The selected route and iteration come from recorded command keys. Expand one iteration to inspect its action outcomes or open a child history. The rollback section reports successful undo operations separately from the original failure. Without a selected run, the activity view shows the authored alternatives and the state view shows a generic run lifecycle.
 
 Try the [recovery workflow](examples/recovery/README.md) to inspect a retry and a fallback in different iterations, or the [resumable cleanup workflow](examples/resume/README.md) to follow a recorded decision through compensation.
+
+## Compare an authored state machine
+
+Open **Map → UML · State machine**, select the owner of the authored machine, then choose a mapped Centurion run or import an observation. Select a finding or recorded event to locate its source state. The selector summarizes each run's findings. If the same mapping includes a sequence, switching to Sequence or Activity preserves the run.
+
+The graph check follows every declared edge from the initial state, including cycles and guarded alternatives. It never executes guard text. Amber states have no structural path from the initial state. Reachable states that this run skipped appear in a separate list. Observed deviations never change structural reachability.
+
+For a standalone machine, keep the existing product, graph and workflow identity fields in the observation mapping and replace feature, scenario and bindings with a `stateMachine` object. A combined mapping can retain both sets of fields. Set `owner` to the architecture node ID and `events` to an array of rules. See the [worked example](examples/conformance/README.md).
+
+- Each rule maps an exact Centurion `type`, optional command `key` and optional `outcome` to an authored `event`, destination step ID `to` and optional literal `guard`. Rules must not overlap. Map every significant outcome, including those the authored model may have omitted.
+- Use success and failure for resolved child groups, and approve and reject for answered approvals. These events require outcome-specific rules. A negative completed check needs an explicit failure rule. Missing evidence cannot prove a match.
+- Replay starts at the initial state and uses parent history order. Workflow start, running, status changes, activity scheduling and timer scheduling are context unless mapped. The comparison checks other events, including the terminal event. A finished run should end at a final state or one without outgoing edges.
+- The current state's outgoing transitions must match the mapped event, target and guard exactly. An absent transition appears in dashed red. A missing handler for a failure is reported separately. Replay continues at a mapped target to avoid cascading findings. Events without a mapped target leave the cursor in place. Ambiguous matches require review.
+- A workflow failure can follow a fully authored path. A successful run can deviate. The verdict applies to the mapped parent stream, independent of sequence matching, and assumes the mapping correctly describes the workflow. Child internals remain separate event streams.
