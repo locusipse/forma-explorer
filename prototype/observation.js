@@ -177,7 +177,8 @@ export function compare(g, sheet, data) {
   if (sheet.node.id !== m.feature || sheet.value.id !== m.scenario)
     throw Error("This observation belongs to another scenario.");
   const messages = sheet.value.messages;
-  if (sheet.value.parallel) return parallel(data, messages);
+  if (sheet.value.parallel || messages.some((m) => m.kind === "parallel"))
+    return structured(data, sheet.value);
   return linear(run, events, messages, m.bindings);
 }
 function linear(run, events, messages, rules) {
@@ -278,20 +279,25 @@ function linear(run, events, messages, rules) {
 
 // Every fan-out has its own item namespace. Authored call IDs set presentation
 // order. Older graphs can still carry runtime-only nested expectations.
-function parallel({ mapping, events, children = [], run }, messages) {
+function structured(
+  { mapping, events, children = [], run },
+  { messages, parallel },
+) {
   const byParent = new Map();
   for (const child of children) {
     if (!byParent.has(child.parent)) byParent.set(child.parent, []);
     byParent.get(child.parent).push(child);
   }
-  function group(parent, key, rules, authored, depth) {
+  function group(parent, key, rules, authored, depth, scope) {
     if (
       depth > 32 ||
       !text(key) ||
       !Array.isArray(rules) ||
       rules.length < 2 ||
       new Set(rules.map((r) => r.item)).size !== rules.length ||
-      rules.some((r) => !text(r.item) || !text(r.key))
+      rules.some(
+        (r) => !text(r.item) || (r.type !== "sequence" && !text(r.key)),
+      )
     )
       throw Error("Each parallel call needs a unique child item.");
     let pairs;
@@ -307,13 +313,34 @@ function parallel({ mapping, events, children = [], run }, messages) {
         throw Error("Missing or unknown call mapping in group " + key + ".");
       rules = pairs.map(([call]) => bindings.get(call.id));
     }
-    const direct = byParent.get(parent?.id) ?? [];
+    const family = byParent.get(parent?.id) ?? [];
+    const direct = scope ? family.filter((c) => c.group === key) : family;
     const branches = rules.map((rule, i) => {
       const child = direct.find((c) => c.group === key && c.item === rule.item);
       const pair = pairs?.[i] ?? [
         { kind: "call", id: rule.item },
         { kind: "reply", id: "reply:" + rule.item, replyTo: rule.item },
       ];
+      if (pair[0].sequence || rule.type === "sequence") {
+        if (!pair[0].sequence || rule.type !== "sequence")
+          throw Error("Expected matching sequence for " + pair[0].id + ".");
+        const ordered = order(
+          child,
+          rule.bindings,
+          pair[0].sequence.messages,
+          depth + 1,
+        );
+        return {
+          rule,
+          child,
+          messages: pair,
+          ordered,
+          ok: ordered.ok,
+          retries: [],
+          observed: [],
+          other: [],
+        };
+      }
       const fanOut = pair[0].fanOut;
       if (fanOut && rule.type !== "group")
         throw Error("Expected a group mapping for " + pair[0].id + ".");
@@ -346,7 +373,9 @@ function parallel({ mapping, events, children = [], run }, messages) {
         rule,
       };
     });
-    const other = (parent?.events ?? []).filter((e) => !incidental.has(e.type));
+    const other = (scope ?? parent?.events ?? []).filter(
+      (e) => !incidental.has(e.type),
+    );
     const [start, end] = other;
     const joined =
       other.length === 2 &&
@@ -365,9 +394,99 @@ function parallel({ mapping, events, children = [], run }, messages) {
       matched,
       joined,
       ok:
-        joined && parent?.status === "completed" && matched === branches.length,
+        joined &&
+        (scope !== undefined || parent?.status === "completed") &&
+        matched === branches.length,
     };
   }
+  // Use the local run cursor to check barriers. Sibling event numbers and
+  // wall clocks cannot establish order across different histories.
+  function order(parent, rules, authored, depth) {
+    const calls = authored.filter((m) => m.kind !== "reply");
+    if (
+      depth > 32 ||
+      !Array.isArray(rules) ||
+      rules.length !== calls.length ||
+      new Set(rules.map((r) => r.key)).size !== rules.length
+    )
+      throw Error("Expected unique commands for each ordered step.");
+    const events = (parent?.events ?? []).filter(
+      (e) =>
+        !incidental.has(e.type) &&
+        ![
+          "workflow.failed",
+          "workflow.cancel_requested",
+          "workflow.cancelled",
+        ].includes(e.type),
+    );
+    const groupKeys = new Set();
+    let cursor = 0,
+      ready = true;
+    const steps = calls.map((call) => {
+      const rule = rules.find((r) => r.call === call.id);
+      const fork = call.kind === "parallel";
+      if (!rule || !text(rule.key) || fork !== (rule.type === "group"))
+        throw Error(
+          "Missing or incompatible ordered mapping for " + call.id + ".",
+        );
+      const local = events.filter((e) => e.key === rule.key);
+      const inOrder = local.every((e, i) => events[cursor + i] === e);
+      cursor += local.length;
+      const pair = fork
+        ? [call]
+        : [call, authored.find((r) => r.replyTo === call.id)];
+      let nested,
+        matched = false,
+        retries = [];
+      if (fork) {
+        groupKeys.add(rule.key);
+        nested = group(
+          parent,
+          rule.key,
+          rule.bindings,
+          call.fanOut.messages,
+          depth + 1,
+          local,
+        );
+        matched = nested.ok;
+      } else {
+        const result = linear(parent ?? {}, local, pair, [rule]);
+        matched = result.matched === 2 && !result.other.length;
+        retries = result.retries;
+      }
+      const ok = ready && inOrder && matched;
+      const violated = local.length > 0 && (!ready || !inOrder);
+      const pending = active(parent ?? run);
+      const status = ok
+        ? "Matched"
+        : violated
+          ? "Order differs"
+          : !local.length
+            ? pending
+              ? "Waiting"
+              : "Not reached"
+            : parent?.status === "cancelled"
+              ? "Cancelled"
+              : parent?.status === "failed"
+                ? "Failed"
+                : pending && local.length === 1 + retries.length
+                  ? "In progress"
+                  : "Review";
+      ready = ok;
+      return { rule, pair, local, nested, ok, status, retries };
+    });
+    const extra =
+      events.length !== cursor ||
+      (byParent.get(parent?.id) ?? []).some((c) => !groupKeys.has(c.group));
+    return {
+      steps,
+      extra,
+      matched: steps.filter((s) => s.ok).length,
+      ok: ready && !extra && parent?.status === "completed",
+    };
+  }
+  if (!parallel)
+    return order({ ...run, events }, mapping.bindings, messages, 0);
   return group(
     { ...run, events },
     mapping.group,

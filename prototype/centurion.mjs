@@ -36,6 +36,8 @@ function history(id) {
     .split(/\r?\n/)
     .map((line) => JSON.parse(line));
 }
+export const hasChildren = (mapping) =>
+  mapping.group || mapping.bindings.some((r) => r.type === "group");
 export function snapshot(run, mapping, runs) {
   const events = history(run.id);
   const wf = events[0]?.payload?.workflow;
@@ -45,7 +47,7 @@ export function snapshot(run, mapping, runs) {
     )
   )
     return null;
-  const children = mapping.group
+  const children = hasChildren(mapping)
     ? runs
         .filter((r) => r.root_run_id === run.id && r.id !== run.id)
         .map((r) => ({ run: r, history: history(r.id) }))

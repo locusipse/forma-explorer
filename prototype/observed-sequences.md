@@ -41,6 +41,14 @@ See the [live example](examples/live/README.md) for nested fan-out, failure and 
 
 A clean match requires a concurrent request, a successful join with matching counts and a completed activity for each branch. Child histories have independent event numbers. A scheduled retry stays with its activity and adds no new authored call. The amber marker identifies the scheduling event. The offset is the requested delay to the retry target. Bars measure time from scheduling to completion, including queuing and backoff. Exact execution overlap and attempt start times require additional instrumentation.
 
+## Mixed sequences
+
+The [mixed workflow](examples/mixed/README.md) demonstrates a sequence containing a parallel step and a parallel branch containing its own sequence. Use an ordered list of adjacent call/reply pairs and `kind: "parallel"` steps. Each parallel step owns `fanOut.messages`. Branch calls may own `sequence.messages` to run several steps before replying.
+
+Map a parallel step with its ID in `call`, `type: "group"`, the Centurion command in `key` and one binding per child. Use `type: "sequence"` and a child `item` for a branch with ordered steps. Its `bindings` use the child run's command keys. Each ordered list needs distinct keys. The adapter reads descendants for both root groups and embedded groups.
+
+Explorer compares the parent event numbers for each request and resolution. A downstream schedule before a join shows **Order differs**. A later step with no evidence shows **Waiting** during execution and **Not reached** after failure or cancellation. Child event numbers are local to that child. A nested failure does not erase successful siblings.
+
 ## Available evidence
 
 - Centurion Explorer's `src/prototype.ts` reads `run.get` and follows `run.follow` from a sequence cursor. It checks completeness against the last event sequence. Use raw events before the stage projection. The stage view groups retries and loses intermediate detail.

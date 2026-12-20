@@ -1,5 +1,5 @@
 import { esc } from "@locusipse/ui-framework";
-import { sequence } from "./authored.js";
+import { sequence, orderedView } from "./authored.js";
 import { active, compare } from "./observation.js";
 
 const seconds = (ms) =>
@@ -8,6 +8,7 @@ const seconds = (ms) =>
     : "unknown duration";
 export function comparison(g, sheet, data) {
   const result = compare(g, sheet, data);
+  if (result.steps) return mixed(g, sheet, data, result);
   if (result.branches) return fork(g, sheet, data, result);
   const { messages, observed, other, matched, ok, retries } = result;
   const { run, events } = data;
@@ -175,6 +176,20 @@ export const comparisonStyles = `
 .track small{font-size:11px;display:block;color:var(--dim)}
 .track.nested b{padding-left:12px;border-left:2px solid #dbd6fa;color:#6657b5}
 .fork .outcomes{padding:16px}
+
+@container(min-width:671px){
+.mixed>.trace-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:0}
+.mixed>.trace-pair>.trace-column{display:grid;grid-template-rows:subgrid;grid-row:span var(--rows);row-gap:0}
+.mixed>.trace-pair>.trace-column>.ordered-flow{grid-row:span var(--steps);grid-template-rows:subgrid}
+}
+.nested-results:has(.ordered-flow){grid-template-columns:1fr}
+.nested-results>.has-steps{display:block;text-align:center}
+.has-steps>b{display:block;margin:4px 0 14px}
+.has-steps>small{display:block;margin:12px 0 0}
+.observed-flow .step-status{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.observed-flow .nested-results{margin-top:10px}
+.observed-flow .step-evidence{display:block;margin-top:10px;color:var(--dim);font-size:12px}
+.observed-flow .deferred{color:var(--dim);font-weight:normal}
 .nested-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;margin-top:12px}
 .nested-results section{display:grid;justify-items:center;align-content:start;background:#f7fafb;gap:8px;padding:10px 4px;border-radius:9px;border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}
 .nested-results small{font-size:11px;color:var(--dim)}
@@ -207,7 +222,7 @@ function nestedList(group) {
       const id = b.messages[0].id;
       const name = id === b.rule.item ? id : id + " → " + b.rule.item;
       const elapsed = b.observed[1]?.elapsed;
-      return `<section><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key)}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${nestedList(b.nested)}</section>`;
+      return `<section class="${b.ordered ? "has-steps" : ""}"><b>${esc(name)}</b><span class="${tone(b.child, b.ok)}">${esc(statusOf(b.child, b.ok))}</span><small>${esc(b.rule.key ?? "Sequence")}${Number.isFinite(elapsed) ? " · " + seconds(elapsed) : ""}</small>${b.ordered ? observedSteps(b.ordered) : nestedList(b.nested)}</section>`;
     })
     .join("")}</div>`;
 }
@@ -234,6 +249,8 @@ function fork(
     for (const b of list) {
       flat.push({ ...b, depth });
       if (b.nested) visit(b.nested.branches, depth + 1);
+      for (const step of b.ordered?.steps ?? [])
+        if (step.nested) visit(step.nested.branches, depth + 1);
     }
   }
   visit(branches);
@@ -259,7 +276,7 @@ function fork(
     })
     .join("");
   const rows = branches
-    .map(({ messages, rule, child, ok, other, observed, nested }) => {
+    .map(({ messages, rule, child, ok, other, observed, nested, ordered }) => {
       const outcomes =
         child?.events.filter(
           (e) =>
@@ -275,6 +292,7 @@ function fork(
       return `<div class="trace-pair"><section class="trace-column"><h3>Authored · ${esc(rule.call)}</h3>${sequence(g, { messages })}</section>
  <section class="trace-column"><h3>Observed · ${esc(observed[0]?.event.key ?? child?.item ?? "No child run")}</h3><div class="outcomes">
  <strong class="${tone(child, ok)}">${esc(statusOf(child, ok))}</strong>
+ ${ordered ? observedSteps(ordered) : ""}
  ${nested ? `<p>Group · ${esc(rule.key)} · ${nested.matched} / ${nested.branches.length} matched</p>${nestedList(nested)}` : ""}
  ${rule.type === "timer" ? observed.map((o) => `<p>#${o.event.seq} · ${esc(o.event.type)}${o.wrongDuration ? " · Duration differs" : ""}</p>`).join("") : ""}
  ${outcomes.map((e, i) => `<p><b>${e.attempt ? "Attempt " + (i + 1) : "Outcome"}</b> · ${e.type === "activity.retry_scheduled" ? "Retry scheduled" + (e.retryAt ? " (+" + (Date.parse(e.retryAt) - Date.parse(e.at)) + " ms)" : "") : esc(e.type.slice(9))} · #${e.seq}</p>`).join("")}
@@ -294,5 +312,52 @@ function fork(
  <div class="tracks"><strong>Parallel branches · ${esc(state)} · ${count} ${count === 1 ? "retry" : "retries"}</strong>${tracks}
  <div class="trace-note">Shared time scale · Groups span child runs. Commands start at scheduling.${running ? " Stripes indicate outstanding work." : ""}${count ? " Amber marks a scheduled retry." : ""}</div></div>
  ${rows}<p class="trace-note">Event numbers are local to each run. Attempt start times are unavailable.</p>
+ ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
+}
+
+function observedSteps(result) {
+  const rows = result.steps
+    .map((step, i) => {
+      const { local, rule, status, ok, nested, retries } = step;
+      const style = ok
+        ? "matched"
+        : status === "In progress"
+          ? "progress"
+          : status === "Failed" || status === "Order differs"
+            ? "failed"
+            : !local.length
+              ? "deferred"
+              : "review";
+      const interval =
+        local.length > 1
+          ? seconds(Date.parse(local.at(-1).at) - Date.parse(local[0].at))
+          : "";
+      const facts = [
+        rule.type === "group" ? "Fork and join" : rule.type,
+        local.map((e) => "#" + e.seq).join(" → "),
+        interval,
+        retries.length
+          ? retries.length + (retries.length === 1 ? " retry" : " retries")
+          : "",
+      ].filter(Boolean);
+      return `<li><div class="step-status"><strong>${i + 1} · ${esc(rule.key)}</strong><b class="${style}">${esc(status)}</b></div><small class="step-evidence">${esc(facts.join(" · "))}</small>${nestedList(nested)}</li>`;
+    })
+    .join("");
+  return (
+    (result.extra
+      ? '<p class="review">Unmapped commands or children</p>'
+      : "") + `<ol class="ordered-flow observed-flow">${rows}</ol>`
+  );
+}
+function mixed(g, sheet, { run, events, children = [], asOf }, result) {
+  const state = active(run) ? "In progress" : run.status;
+  const elapsed =
+    Date.parse(asOf ?? events.at(-1).at) - Date.parse(events[0].at);
+  return `<div class="trace-comparison fork mixed" data-status="${esc(run.status)}">
+ <div class="trace-summary"><div><h2>${esc(sheet.value.title)}</h2>${esc(run.workflow.name)} · ${esc(state)} · ${seconds(elapsed)}${asOf ? " · As of " + esc(new Date(asOf).toLocaleTimeString()) : ""}</div>
+ <strong class="${tone(run, result.ok)}">${result.matched} / ${result.steps.length} steps matched</strong></div>
+ ${result.extra ? '<p class="review">Unmapped commands or children</p>' : ""}<div class="trace-pair" style="--steps:${result.steps.length};--rows:${result.steps.length + 1}"><section class="trace-column"><h3>Authored · Forma</h3>${orderedView(g, sheet.value.messages)}</section>
+ <section class="trace-column"><h3>Observed · Centurion</h3>${observedSteps({ ...result, extra: false })}</section></div>
+ <p class="trace-note">Steps run in order. Each parallel group waits for all replies. Event numbers belong to the enclosing run.</p>
  ${[{ ...run, events }, ...children].map(evidence).join("")}</div>`;
 }

@@ -453,3 +453,127 @@ test("authored branches render between the enclosing call and return before impo
     group.querySelector("button").dataset.act,
   );
 });
+
+function mixedFixture() {
+  const fixture = authoredFixture();
+  const { sheet, data } = fixture;
+  const { mapping } = data;
+  const timer = (key) => ({ call: key, key, type: "timer", durationMs: 1000 });
+  const pair = (key) => [
+    { ...sheet.value.messages[0], id: key },
+    { ...sheet.value.messages[1], id: key + "-ok", replyTo: key },
+  ];
+  function wrap(run, commands, group, bindings, first, last) {
+    const events = (key) =>
+      ["scheduled", "fired"].map((action) => ({
+        type: "timer." + action,
+        key,
+        durationMs: 1000,
+      }));
+    run.events.splice(1, 0, ...events(first));
+    run.events.splice(-1, 0, ...events(last));
+    run.events.forEach((e, i) =>
+      Object.assign(e, {
+        seq: i + 1,
+        id: "event" + i,
+        at: new Date(i * 1000).toISOString(),
+      }),
+    );
+    run.last = run.events.length;
+    return {
+      messages: [
+        ...pair(first),
+        { id: group, kind: "parallel", fanOut: { messages: commands } },
+        ...pair(last),
+      ],
+      bindings: [
+        timer(last),
+        { call: group, type: "group", key: "verify", bindings },
+        timer(first),
+      ],
+    };
+  }
+  const price = sheet.value.messages[2],
+    pricing = mapping.bindings[1];
+  const nested = wrap(
+    data.children[2],
+    price.fanOut.messages,
+    "quote",
+    pricing.bindings,
+    "load",
+    "publish",
+  );
+  price.sequence = { messages: nested.messages };
+  delete price.fanOut;
+  pricing.type = "sequence";
+  pricing.bindings = nested.bindings;
+  delete pricing.key;
+  const root = wrap(
+    data,
+    sheet.value.messages,
+    "checks",
+    mapping.bindings,
+    "prepare",
+    "finalize",
+  );
+  data.run.last = data.last;
+  delete mapping.group;
+  mapping.bindings = root.bindings;
+  sheet.value.messages = root.messages;
+  sheet.value.parallel = false;
+  return fixture;
+}
+test("mixed sequences match by ID and enforce joins at both levels", () => {
+  const { g, sheet, data } = mixedFixture();
+  const result = compare(g, sheet, data);
+  assert.ok(result.ok);
+  assert.equal(result.steps[1].nested.branches[1].ordered.matched, 3);
+  for (const target of ["root", "pricing"]) {
+    const copy = structuredClone(data);
+    const history = target === "root" ? copy.events : copy.children[2].events;
+    const join = history[4],
+      early = history[5];
+    history[4] = { ...early, seq: 5 };
+    history[5] = { ...join, seq: 6 };
+    const bad = compare(g, sheet, copy);
+    assert.equal(bad.ok, false);
+    const steps =
+      target === "root"
+        ? bad.steps
+        : bad.steps[1].nested.branches[1].ordered.steps;
+    assert.equal(steps[2].status, "Order differs");
+  }
+});
+test("mixed sequences reject missing, ambiguous and incompatible bindings", () => {
+  for (const change of [
+    (b) => b.pop(),
+    (b) => (b[0].key = b[2].key),
+    (b) => (b[1].type = "timer"),
+    (b) => (b[1].bindings[1].type = "group"),
+  ]) {
+    const { g, sheet, data } = mixedFixture();
+    change(data.mapping.bindings);
+    assert.throws(() => compare(g, sheet, data));
+  }
+});
+test("steps after an outstanding join wait and become unreached after cancellation", () => {
+  const { g, sheet, data } = mixedFixture();
+  data.events.length = data.run.last = 4;
+  data.run.status = "waiting_children";
+  assert.deepEqual(
+    compare(g, sheet, data).steps.map((s) => s.status),
+    ["Matched", "In progress", "Waiting"],
+  );
+  data.run.status = "cancelled";
+  data.run.last++;
+  data.events.push({
+    id: "cancel",
+    type: "workflow.cancelled",
+    at: new Date(5000).toISOString(),
+    seq: 5,
+  });
+  assert.deepEqual(
+    compare(g, sheet, data).steps.map((s) => s.status),
+    ["Matched", "Cancelled", "Not reached"],
+  );
+});

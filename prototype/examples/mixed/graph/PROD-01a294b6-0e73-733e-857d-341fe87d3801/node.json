@@ -1,0 +1,9 @@
+{
+  "forma": "node",
+  "version": 1,
+  "id": "PROD-01a294b6-0e73-733e-857d-341fe87d3801",
+  "kind": "product",
+  "name": "order-verification",
+  "intent": "Verify catalog and pricing concurrently.",
+  "files": []
+}

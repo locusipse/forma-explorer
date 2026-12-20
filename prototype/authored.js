@@ -66,6 +66,25 @@ function participant(node) {
     "</button>"
   );
 }
+export function orderedView(g, messages) {
+  let step = 0;
+  const rows = messages
+    .map((m, i) => {
+      if (m.kind === "reply") return "";
+      step++;
+      if (m.kind === "parallel") {
+        const group = innerGroup(g, {
+          to: m.fanOut.messages[0].from,
+          fanOut: m.fanOut,
+        });
+        return `<li><strong>${step} · ${esc(m.label || m.id)}</strong>${group}</li>`;
+      }
+      const reply = messages[i + 1];
+      return `<li><strong>${step} · ${esc(m.label || m.id)}</strong><div class="step-call">${participant(g.byId.get(m.from))}<span>→ ${esc(m.operation)} →</span>${participant(g.byId.get(m.to))}</div><small>↩ ${esc(reply.label || reply.id)}</small></li>`;
+    })
+    .join("");
+  return `<ol class="ordered-flow">${rows}</ol>`;
+}
 function innerGroup(g, call) {
   const owner = g.byId.get(call.to);
   const children = call.fanOut.messages;
@@ -75,13 +94,15 @@ function innerGroup(g, call) {
       const recipient = g.byId.get(m.to),
         reply = children[i + 1];
       return `<div class="fan-branch"><button data-act="participant:${recipient.idx}"><b>${esc(recipient.name)}</b><span>→ ${esc(m.operation)}${m.label ? " · " + esc(m.label) : ""}</span></button>
- ${m.fanOut ? innerGroup(g, m) : ""}
+ ${m.fanOut ? innerGroup(g, m) : m.sequence ? orderedView(g, m.sequence.messages) : ""}
  <button class="fan-return" data-act="participant:${owner.idx}">↩ ${esc(reply.label || reply.id)}</button></div>`;
     })
     .join("");
   return `<section class="fan-group"><strong>${esc(owner.name)} · Parallel</strong><div class="fan-branches">${branches}</div><small>Join all · ${children.length / 2} replies</small></section>`;
 }
 export function sequence(g, scenario, actors) {
+  if (scenario.messages.some((m) => m.kind === "parallel"))
+    return orderedView(g, scenario.messages);
   if (scenario.parallel)
     return (
       "<h3>Parallel · Wait for all branches</h3>" +
@@ -150,7 +171,11 @@ export function sequence(g, scenario, actors) {
         "</b> " +
         esc(caption) +
         "</span></button></div>" +
-        (m.fanOut ? innerGroup(g, m) : "")
+        (m.fanOut
+          ? innerGroup(g, m)
+          : m.sequence
+            ? orderedView(g, m.sequence.messages)
+            : "")
       );
     })
     .join("");
@@ -274,6 +299,17 @@ export const sheetStyles = `
 .lifelines{display:grid;grid-template-columns:repeat(var(--actors),minmax(0,1fr));position:sticky;top:0;z-index:2;background:white}
 .lifelines button{margin:0 8px}
 
+
+.ordered-flow{list-style:none;display:grid;gap:20px;margin:0;padding:12px;min-width:0;font-size:13px;text-align:left}
+.ordered-flow>li{border:1px solid #dfe3f2;border-radius:9px;padding:12px;background:white;position:relative;min-width:0;overflow-wrap:anywhere}
+.ordered-flow>li+li:before{content:"↓";position:absolute;top:-21px;left:50%;color:#7162c5;line-height:19px}
+.ordered-flow .step-call{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin:7px 0;color:#5b49bf}
+.ordered-flow .step-call button{display:inline-block;width:auto;max-width:100%;white-space:normal;font-size:12px;background:#f3f1ff;color:#423284;padding:5px 9px;border-radius:6px}
+.ordered-flow small{font-size:11px;color:#147868}
+.ordered-flow .ordered-flow{padding:6px;font-size:12px}
+.ordered-flow .ordered-flow>li{padding:8px}
+.ordered-flow .fan-group{margin:8px 0 0}
+.ordered-flow .fan-branches:has(.ordered-flow){grid-template-columns:1fr}
 .fan-group{position:relative;margin:14px 10px 0;padding:10px;border:1px solid #d4cffa;border-radius:10px;background:#f7f6ff;font-size:12px;color:#5743a6;text-align:center;overflow-wrap:anywhere}
 .fan-branches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;margin:8px 0}
 .fan-branch{border:1px solid var(--line);border-radius:8px;background:white;min-width:0}
