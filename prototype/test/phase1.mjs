@@ -192,6 +192,9 @@ test("hidden pages pause reads, resume once and preserve navigation", async (t) 
 
 test("automatic refresh cannot keep an untouched tab awake", async (t) => {
   const { mount, q, calls, w, until } = viewer(t);
+  // JSDOM dispatches its first pageshow asynchronously. Let that initial
+  // resume finish before simulating five seconds of inactivity.
+  const shown = new Promise((resolve) => w.addEventListener("pageshow", resolve, { once: true }));
   const later = w.setTimeout.bind(w);
   let expire;
   w.setTimeout = (fn, ms, ...args) => {
@@ -202,6 +205,7 @@ test("automatic refresh cannot keep an untouched tab awake", async (t) => {
     return later(fn, ms, ...args);
   };
   t.after(mount());
+  await shown;
   await until(() => q(".connection")?.textContent.includes("Live"));
   const reads = calls.length;
   expire();
