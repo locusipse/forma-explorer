@@ -1,5 +1,8 @@
 # Forma Explorer
 
+Install the [unified release](https://github.com/locusipse/installer#install-and-update) and run `ctrn forma explorer`.
+
+
 Forma Explorer opens on the product overview. Explore the architecture, trace a feature, inspect contracts and evaluation results, or add a note. The [viewer guide](prototype/README.md) covers navigation and diagrams. The [Centurion guide](prototype/observed-sequences.md) explains how to compare recorded workflows with an authored model.
 
 ## Run locally
