@@ -12,7 +12,9 @@ export function backend(base, signal, refusal) {
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       if (response.status === 409) refusal?.(body);
-      throw Error(body.error || "Forma " + response.status);
+      throw Object.assign(Error(body.error || "Forma " + response.status), {
+        status: response.status,
+      });
     }
     return response.json();
   }

@@ -55,6 +55,18 @@ Use the Forma example generator in `examples/diagrams/lending.py` and serve the 
 
 To check an authored state machine, select its owner and a mapped Centurion run. The viewer distinguishes missing failure handlers and other unexpected transitions from structurally unreachable states. See the [comparison example](examples/conformance/README.md).
 
+## Inbox and change sets
+
+Open **Inbox** in the sidebar. Type or paste a text, or choose a UTF-8 text file, and select **Add to inbox**. It is kept word for word as a drop. The list shows each drop with its state, the lines no change set used and the change sets made from it.
+
+Select **Review** to open a change set:
+
+- **Parts** lists what it adds, edits or removes. A stated part links to its lines in the drop. An inferred part is not in the drop: the model filled it in.
+- **Before and after** compares each file it touches.
+- **Accept all of it** applies the whole change to the graph files. **Send back with notes** applies nothing and makes the drop new again. Neither commits to git.
+
+If the change set changed after you opened it, your answer does nothing and the new version is shown. The viewer starts no loop: a change set comes from `forma propose` or from Forma's intake loop. The inbox needs a Forma that serves `/api/inbox`, and says so when it is missing.
+
 ## Authoring and diagnostics
 
 Open Author queue to list open questions and proposals oldest first. Filter by system and select a record to open its relationships. The Notes tab reads notes for the selected node and saves only when you choose Add note. Document continues to show the node's authored prose. The Product features and Decisions and proposals projections show feature ownership and record context. If Forma rejects the graph, correct the listed issues and retry or wait for the next refresh.

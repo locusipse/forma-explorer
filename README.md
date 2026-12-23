@@ -3,7 +3,7 @@
 Install the [unified release](https://github.com/locusipse/installer#install-and-update) and run `ctrn forma explorer`.
 
 
-Forma Explorer opens on the product overview. Explore the architecture, trace a feature, inspect contracts and evaluation results, or add a note. The [viewer guide](prototype/README.md) covers navigation and diagrams. The [Centurion guide](prototype/observed-sequences.md) explains how to compare recorded workflows with an authored model.
+Forma Explorer opens on the product overview. Explore the architecture, trace a feature, inspect contracts and evaluation results, add a note, or drop text into the inbox and answer the change sets made from it. The [viewer guide](prototype/README.md) covers navigation and diagrams. The [Centurion guide](prototype/observed-sequences.md) explains how to compare recorded workflows with an authored model.
 
 ## Run locally
 
@@ -25,4 +25,4 @@ Open [Forma Explorer](http://127.0.0.1:7457/). Both the root and existing links 
 
 ## Verify
 
-Run `npm run typecheck` for the projection and analysis modules, `npm test` for the viewer and `npm run build` for the distributable page. Forma's `make viewer-test` also compares the four graph and query fixtures in testdata against the server responses for Lending Desk and Game Engine. Review any API changes in both projects.
+Run `npm run typecheck` for the projection and analysis modules, `npm test` for the viewer and `npm run build` for the distributable page. Forma's `make viewer-test` also compares the five fixtures in testdata against the server responses for Lending Desk and Game Engine. Review any API changes in both projects.
