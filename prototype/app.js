@@ -1,4 +1,5 @@
 import { notes, queue, authorStyles } from "./authoring.js";
+import { inbox, inboxStyles } from "./inbox.js";
 import { reportPanel } from "./product-report.js";
 import { driftPanel } from "./drift.js";
 import { drawMachine, machineStyles } from "./machine-view.js";
@@ -78,6 +79,7 @@ export function mountApp(
     route,
     accent:
       authorStyles +
+      inboxStyles +
       styles +
       analysisStyles +
       inspectorStyles +
@@ -370,6 +372,7 @@ export function mountApp(
         : "") +
       row("view:Guide", "BookOpen", "Guide", "", active(s.view === "Guide")) +
       row("queue", "CircleHelp", "Author queue", "", "") +
+      row("inbox", "FileText", "Inbox", "Drops and change sets", "") +
       label("Architecture") +
       tree +
       group("Features", g.features, "thread") +
@@ -1512,6 +1515,7 @@ export function mountApp(
           "</div>",
       );
     if (a === "queue") return queue(g, dialog, modal, get);
+    if (a === "inbox") return inbox(dialog, modal, get);
     if (a === "search") return search();
     if (a === "left") {
       navHide = !navHide;
