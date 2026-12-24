@@ -10,6 +10,7 @@
   },
   "include": [
     "prototype/analysis.js",
+    "prototype/linked.js",
     "prototype/conformance.js",
     "prototype/rollback.js",
     "prototype/flows.js",

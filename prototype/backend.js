@@ -1,10 +1,11 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 
 // A graph hash identifies structure. Evaluations can change independently.
-export function backend(base, signal, refusal) {
+// prefix names another project's graph, as "projects/<ID>/".
+export function backend(base, signal, refusal, prefix = "") {
   async function get(path, options) {
     const timeout = AbortSignal.timeout(10000);
-    const response = await fetch(base + "api/" + path, {
+    const response = await fetch(base + "api/" + prefix + path, {
       ...options,
       cache: "no-store",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -73,7 +74,7 @@ export function backend(base, signal, refusal) {
           revision,
           summary,
           product: "Forma",
-          title: raw.product.name,
+          title: raw.project?.name ?? raw.product.name,
           source: revision,
           ref: raw.product.id,
           initial: (nodes.find((n) => n.kind === "system") || nodes[0])?.id,

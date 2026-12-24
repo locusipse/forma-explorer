@@ -6,6 +6,7 @@ export const isMap = (s) =>
   ["Map", "Neighbors", "Network", "Thread"].includes(s.view);
 export function route(g, s) {
   const params = new URLSearchParams({ ref: g.ref, view: s.view });
+  if (g.project) params.set("project", g.project);
   if (isMap(s)) {
     params.set("tab", s.tab);
     if (s.view === "Map" && s.diagram) params.set("diagram", s.diagram);
@@ -24,7 +25,9 @@ export function decode(g, base, url) {
     notice: "This link is no longer available. Showing the product overview.",
   });
   if (!url) return state;
-  if (p.get("ref") !== g.ref) return missing();
+  // A link into another project names no product: it is not yet read.
+  if (p.get("ref") !== g.ref && (p.has("ref") || !p.has("project")))
+    return missing();
   const view = p.get("view");
   if (view === "Guide" || view === "Overview") return { ...state, view };
   if (

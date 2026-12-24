@@ -34,18 +34,20 @@ export function viewer(
     Object.defineProperty(w.HTMLElement.prototype, key, { get: () => value });
   const calls = [];
   w.fetch = async (path) => {
-    const id = new URL(path).searchParams.get("ref");
+    const url = new URL(path),
+      id = url.searchParams.get("ref");
     calls.push(id);
+    // A graph given as a function answers by address, and may refuse.
+    const answer = id
+      ? await respond(id, url.pathname.split("/").pop(), url)
+      : typeof graph === "function"
+        ? graph(url)
+        : graph;
+    const status = answer?.refused ?? 200;
     return {
-      ok: true,
-      json: async () =>
-        w.JSON.parse(
-          JSON.stringify(
-            id
-              ? await respond(id, new URL(path).pathname.split("/").pop())
-              : graph,
-          ),
-        ),
+      ok: status === 200,
+      status,
+      json: async () => w.JSON.parse(JSON.stringify(answer)),
     };
   };
   const script = w.document.createElement("script");
