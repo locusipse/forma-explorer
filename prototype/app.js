@@ -1,4 +1,13 @@
 import { notes, queue, authorStyles } from "./authoring.js";
+import {
+  projectOf,
+  linkRoute,
+  canOpen,
+  linkSection,
+  markLinks,
+  linkBar,
+  linkStyles,
+} from "./linked.js";
 import { reportPanel } from "./product-report.js";
 import { driftPanel } from "./drift.js";
 import { drawMachine, machineStyles } from "./machine-view.js";
@@ -85,6 +94,7 @@ export function mountApp(
       sheetStyles +
       machineStyles +
       comparisonStyles +
+      linkStyles +
       ":host{--accent:#5b49bf;--tint:#ece8ff;--pale:#f9f8ff}",
   });
   const { root, $, signal, docs, reader } = workspace;
@@ -92,17 +102,50 @@ export function mountApp(
   diagnostics.className = "diagnostics";
   diagnostics.hidden = true;
   root.append(diagnostics);
+  const linkbar = document.createElement("div");
+  linkbar.className = "linkbar";
+  linkbar.hidden = true;
+  $("head").before(linkbar);
+  // The linked project whose graph is shown, by ID, or "" for the served one.
+  // pending is the address to show once its graph is read, and trail the
+  // places a person came from.
+  let scope = "",
+    pending,
+    trail = [],
+    served,
+    refused,
+    turn = 0; // Counts changes of scope, to drop what was asked before one.
+  const backName = () => trail.at(-1)?.name ?? "the served project";
+  const backButton = () =>
+    scope ? btn("back-project", "Back to " + backName(), "ArrowLeft", "border") : "";
   function refusal({ error, problems = [] }) {
+    refused = true;
     diagnostics.hidden = false;
-    diagnostics.innerHTML = `<h2>Forma could not load this graph</h2><p>${esc(error)}</p>
+    const html = `<h2>Forma could not load this graph</h2><p>${esc(error)}</p>
     ${problems.map((p) => `<p><b>${esc(p.file)} · ${esc(String(p.line))} · ${esc(p.code)}</b> ${esc(p.message)}</p>`).join("")}
-    <button class="border">Retry</button>`;
-    diagnostics.querySelector("button").onclick = () => {
+    <button class="border retry">Retry</button>${backButton()}`;
+    // A repeated refusal keeps the buttons, so keyboard focus stays on them.
+    if (diagnostics.dataset.html !== html) {
+      diagnostics.innerHTML = html;
+      diagnostics.dataset.html = html;
+    }
+    diagnostics.querySelector(".retry").onclick = () => {
       clearTimeout(timer);
       refresh();
     };
   }
-  const { get, load, detail, query } = backend(api, signal, refusal);
+  let get, load, detail, query;
+  function connect() {
+    const at = scope,
+      asked = turn;
+    ({ get, load, detail, query } = backend(
+      api,
+      signal,
+      (body) => asked === turn && refusal(body),
+      at && "projects/" + encodeURIComponent(at) + "/",
+    ));
+  }
+  connect();
   let timer, updateChecks;
   const runs = new Map();
   const health = document.createElement("style");
@@ -128,7 +171,10 @@ export function mountApp(
     drawId = 0,
     inspectId = 0;
   function snapshot() {
+    // Nothing is drawn while another graph is read.
+    if (!s) return pending?.value ?? {};
     return {
+      ...(trail.length ? { trail } : {}),
       cam: viewPos,
       scroll: $("content").scrollTop,
       horizontal: $("content").scrollLeft,
@@ -140,7 +186,61 @@ export function mountApp(
       mobile: host.clientWidth < 720,
     };
   }
+  // Another project's graph is read before its address can be shown.
+  function enter(at, url, value, focus) {
+    pending = { url, value, focus };
+    trail = value?.trail ?? [];
+    clearTimeout(timer);
+    if (at !== scope) {
+      dismiss();
+      scope = at;
+      turn++;
+      connect();
+      drawId++;
+      inspectId++;
+      updateChecks = null;
+      observer?.disconnect();
+      dispose?.();
+      dispose = canvas = graph = viewPos = g = s = n = undefined;
+      discovered.clear();
+      openGroups.clear();
+      health.textContent = "";
+      $("selected").textContent = "";
+      $("content").replaceChildren();
+      $("inspect").replaceChildren();
+    }
+    app.inert = true;
+    linkbar.hidden = true;
+    diagnostics.hidden = false;
+    diagnostics.dataset.html = "";
+    diagnostics.innerHTML =
+      '<p role="status">Opening ' +
+      (at ? "the linked project" : "the project") +
+      "…</p>" +
+      backButton();
+    refresh();
+  }
+  function openLink(link) {
+    if (!link || !canOpen(link)) return;
+    nav.flush();
+    const { trail: _, ...value } = snapshot();
+    const from = { url: encode(g, s), value, name: n?.name ?? s.view };
+    const url = linkRoute(link);
+    enter(link.other_project, url, { trail: [...trail, from].slice(-8) }, true);
+    nav.write(url, true);
+  }
+  function leave() {
+    const from = trail.at(-1);
+    const url =
+      from?.url ?? "#" + new URLSearchParams({ ref: served, view: "Overview" });
+    const value = { ...from?.value, trail: trail.slice(0, -1) };
+    enter(projectOf(url), url, value, true);
+    nav.write(url, true);
+  }
   function visit(url, value) {
+    const at = projectOf(url);
+    if (!g || at !== g.project) return enter(at, url, value);
+    trail = value?.trail ?? [];
     openGroups.clear();
     for (const id of Array.isArray(value?.expanded) ? value.expanded : [])
       if (g.byId.has(id)) openGroups.add(id);
@@ -211,6 +311,8 @@ export function mountApp(
     app.className = "forma";
     if (standalone)
       document.title = (n?.name || s.view) + " · " + g.name + " · Forma";
+    linkbar.hidden = !g.project;
+    if (g.project) linkbar.innerHTML = linkBar(g.name, backName());
     panels();
     sidebar();
     if (restore?.navScroll != null)
@@ -416,7 +518,8 @@ export function mountApp(
   }
   async function discover() {
     const slot = $("runlist") ?? $("report");
-    if (!slot) return;
+    // The run index is of the served project.
+    if (!slot || g.project) return;
     if (!pendingIndex)
       pendingIndex = fetch(api + "centurion-runs.json", {
         signal,
@@ -1008,6 +1111,7 @@ export function mountApp(
     );
     if (graph.bands) paintBands(canvas, graph.bands);
     if (graph.projection) decorate(canvas, graph, s.diagram);
+    markLinks(canvas, graph, g);
     pos(graph.initial);
     storeCamera();
     let cw = canvas.clientWidth,
@@ -1046,7 +1150,7 @@ export function mountApp(
     }
     for (const v of graph.nodes) {
       include(v.x, v.y);
-      include(v.x + w, v.y + h);
+      include(v.x + w, v.y + h + (g.byId.get(v.id)?.links ? 18 : 0));
     }
     for (const band of graph.bands || []) include(band.x, band.y);
     for (const edge of graph.edges)
@@ -1149,7 +1253,7 @@ export function mountApp(
     }
 
     const b = workspace.inspect(n, tabs, s, kindIcon);
-    if (s.tab === "Notes") return notes(b, n.id, get);
+    if (s.tab === "Notes") return notes(b, n.id, get, !!g.project);
     if (s.tab === "Impact") {
       b.innerHTML =
         "<p class=load-state role=status>Finding dependent features…</p>";
@@ -1242,6 +1346,7 @@ export function mountApp(
       (n.source.intent
         ? "<p class=intent>" + esc(n.source.intent) + "</p>"
         : "") +
+      linkSection(n) +
       (n.diagrams
         ? authored
             .filter(
@@ -1379,6 +1484,18 @@ export function mountApp(
     }
     const [a, v] = b.dataset.act.split(":");
     const idx = Number(v);
+    if (a === "back-project") return leave();
+    if (a === "open-link") return openLink(n?.links?.[idx]);
+    if (a === "link-mark") {
+      // One link that can be opened is opened; else the panel says why.
+      const links = g.nodes[idx].links ?? [];
+      if (links.length === 1 && canOpen(links[0])) {
+        pick(idx);
+        return openLink(links[0]);
+      }
+      insHide = false;
+      return pick(idx);
+    }
     const docEl = b.closest(".reader"),
       doc = docs.get(docEl);
     if (a === "audit")
@@ -1722,8 +1839,11 @@ export function mountApp(
   window.addEventListener("pageshow", () => { away = false; resume(); }, { signal });
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume(), { signal });
   async function refresh() {
-    if (reading || signal.aborted || paused) return;
+    if (reading || signal.aborted || (paused && !pending)) return;
     reading = true;
+    refused = false;
+    const at = scope,
+      asked = turn;
     try {
       if (modal.open) {
         if (s) status("Paused");
@@ -1731,8 +1851,9 @@ export function mountApp(
       }
       void discover();
       const result = await load(g);
+      if (signal.aborted || asked !== turn) return;
       diagnostics.hidden = true;
-      if (signal.aborted) return;
+      app.inert = false;
       if (modal.open) {
         status("Paused");
         return;
@@ -1748,10 +1869,12 @@ export function mountApp(
           v.evals = item.evals;
           v.inside = item.inside;
           v.flagged = item.flagged;
+          v.links = item.links;
         }
         g.summary = result.summary;
         health.textContent = healthStyles(g.nodes);
         updateChecks?.();
+        if (canvas) markLinks(canvas, graph, g);
         if (s.view === "Overview") {
           const scroll = $("content").scrollTop;
           draw();
@@ -1762,6 +1885,8 @@ export function mountApp(
           previous = s ? snapshot() : null;
         ingest(result.data);
         g = sets[0];
+        g.project = at;
+        if (!at) served = g.ref;
         health.textContent = healthStyles(g.nodes);
         g.all = hierarchy(g.nodes);
         g.tree = hierarchy(
@@ -1774,17 +1899,29 @@ export function mountApp(
             snapshot,
             restore: visit,
           });
-        visit(url ?? nav.initial, previous ?? nav.value);
+        const next = pending;
+        pending = undefined;
+        visit(
+          next?.url ?? url ?? nav.initial,
+          next ? next.value : (previous ?? nav.value),
+        );
+        // Keyboard focus was on a button that is gone.
+        if (next?.focus)
+          (g.project ? linkbar.querySelector("button") : host).focus({
+            preventScroll: true,
+          });
       }
       status("Live");
     } catch (error) {
-      if (signal.aborted) return;
-      if (!s && diagnostics.hidden) refusal({ error: error.message });
+      if (signal.aborted || asked !== turn) return;
+      if (!refused && (scope || pending || (!s && diagnostics.hidden)))
+        refusal({ error: error.message });
       status(s ? "Stale · retrying" : "Offline · retrying");
     } finally {
       reading = false;
       if (!signal.aborted) {
-        if (paused || document.hidden) pause();
+        if (pending && asked !== turn) timer = setTimeout(refresh, 0);
+        else if (paused || document.hidden) pause();
         else timer = setTimeout(refresh, 2000);
       }
     }

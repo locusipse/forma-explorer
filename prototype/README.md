@@ -55,6 +55,14 @@ Use the Forma example generator in `examples/diagrams/lending.py` and serve the 
 
 To check an authored state machine, select its owner and a mapped Centurion run. The viewer distinguishes missing failure handlers and other unexpected transitions from structurally unreachable states. See the [comparison example](examples/conformance/README.md).
 
+## Linked projects
+
+A node of a Forma project may use an item that another project exposes. Its card then carries a dashed tag, and **Details** lists each link under **Outside this graph** with the project, the item and whether the link is pinned or follows the latest. A link that is broken, unresolved, changed or behind says so.
+
+Use **Open** there, or the tag on the card, to see the other project's graph at the node that exposes the item. A tag opens the graph directly when its node has one link to a project on this machine. Otherwise it shows the details. A bar names the linked project and **Back to** returns to where you were. The browser's Back and Forward cross projects too. The address holds the project's ID, so a reload stays there.
+
+A linked graph is read-only: notes are listed and cannot be added. Recorded Centurion runs belong to the served project and are not looked up for a linked one. Links are read with the graph, every two seconds while browsing. A graph served beside its code has no links.
+
 ## Authoring and diagnostics
 
 Open Author queue to list open questions and proposals oldest first. Filter by system and select a record to open its relationships. The Notes tab reads notes for the selected node and saves only when you choose Add note. Document continues to show the node's authored prose. The Product features and Decisions and proposals projections show feature ownership and record context. If Forma rejects the graph, correct the listed issues and retry or wait for the next refresh.

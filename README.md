@@ -25,4 +25,4 @@ Open [Forma Explorer](http://127.0.0.1:7457/). Both the root and existing links 
 
 ## Verify
 
-Run `npm run typecheck` for the projection and analysis modules, `npm test` for the viewer and `npm run build` for the distributable page. Forma's `make viewer-test` also compares the four graph and query fixtures in testdata against the server responses for Lending Desk and Game Engine. Review any API changes in both projects.
+Run `npm run typecheck` for the projection and analysis modules, `npm test` for the viewer and `npm run build` for the distributable page. Forma's `make viewer-test` also compares the graph and query fixtures in testdata against the server responses for Lending Desk, Game Engine and two linked test projects. Review any API changes in both projects.

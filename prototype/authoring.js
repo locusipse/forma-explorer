@@ -9,14 +9,16 @@ export const authorStyles = `
 .diagnostics{position:absolute;inset:0;background:white;z-index:500;overflow:auto;padding:5%;overflow-wrap:anywhere}
 `;
 
-export async function notes(body, id, request) {
+export async function notes(body, id, request, readOnly = false) {
   body.innerHTML = "<p>Loading notes…</p>";
   const path = "notes?node=" + encodeURIComponent(id);
   try {
     const items = await request(path);
     if (!Array.isArray(items)) throw Error("Invalid notes response");
-    body.innerHTML = `<form class="author"><label>New note<textarea required rows="4"></textarea></label><button class="border" type="submit">Add note</button><output role="status"></output><div></div></form>`;
-    const form = body.querySelector("form"),
+    body.innerHTML = readOnly
+      ? `<div class="author"><p>Read-only: notes are added in the project itself.</p><div></div></div>`
+      : `<form class="author"><label>New note<textarea required rows="4"></textarea></label><button class="border" type="submit">Add note</button><output role="status"></output><div></div></form>`;
+    const form = body.querySelector(".author"),
       text = form.querySelector("textarea"),
       save = form.querySelector("button"),
       output = form.querySelector("output");
@@ -30,6 +32,7 @@ export async function notes(body, id, request) {
           .join("") || "No notes yet.";
     }
     render();
+    if (readOnly) return;
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (save.disabled || !text.value.trim()) return;

@@ -64,9 +64,12 @@ export function overview(g, notice, kindIcon) {
     btn("view:Guide", "Read guide", "BookOpen", "border") +
     "</div>" +
     (!g.nodes.length ? "<p>No architecture nodes yet.</p>" : "") +
-    (g.nodes.some((n) => n.diagrams?.stateMachine)
-      ? '<div id="report"></div>'
-      : btn("report", "Compare architecture", "Activity", "border")) +
+    // Recorded runs are of the served project, not of a linked one.
+    (g.project
+      ? ""
+      : g.nodes.some((n) => n.diagrams?.stateMachine)
+        ? '<div id="report"></div>'
+        : btn("report", "Compare architecture", "Activity", "border")) +
     "<div class=home-grid>" +
     section(
       "Architecture",
