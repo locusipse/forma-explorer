@@ -6,6 +6,7 @@ import {
   readdirSync,
   lstatSync,
 } from "node:fs";
+import { writeNotices } from "./notices.js";
 
 // Retire assets left by pre-redesign builds without deleting live run indexes.
 rmSync("../dist/classic.html", { force: true });
@@ -27,3 +28,4 @@ const html = readFileSync("../dist/prototype.html", "utf8").replace(
 );
 for (const file of ["prototype.html", "index.html"])
   writeFileSync("../dist/" + file, html);
+await writeNotices("../dist");
