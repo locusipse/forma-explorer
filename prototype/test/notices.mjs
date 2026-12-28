@@ -22,6 +22,7 @@ test("the built page has a notice for every package and font it holds", async ()
   assert.match(text, /Eclipse Public License - v 2\.0/);
   assert.match(text, /eclipse-elk\/elk\/tree\//);
   assert.match(text, /Eclipse Public License - v 1\.0/);
+  assert.match(text, /developed by the\s+Apache Software Foundation/);
   assert.match(text, /SIL OPEN FONT LICENSE/);
   assert.doesNotMatch(text, /Mozilla Public License Version/);
 });
