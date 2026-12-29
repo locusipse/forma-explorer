@@ -1,13 +1,25 @@
 # Forma Explorer
 
-Install the [unified release](https://github.com/locusipse/installer#install-and-update) and run `ctrn forma explorer`.
-
-
 Forma Explorer opens on the product overview. Explore the architecture, trace a feature, inspect contracts and evaluation results, or add a note. The [viewer guide](prototype/README.md) covers navigation and diagrams. The [Centurion guide](prototype/observed-sequences.md) explains how to compare recorded workflows with an authored model.
+
+## Install
+
+The viewer is part of the `forma` program, so there is nothing to install from
+this repository.
+[Forma 0.3.0](https://github.com/locusipse/forma/releases/tag/v0.3.0) holds
+Forma Explorer 0.2.0, for macOS on arm64 and Linux on arm64 and x86-64
+(`darwin-arm64`, `linux-arm64`, `linux-x86_64`). On a Mac, run
+
+```sh
+curl -fsSLO https://github.com/locusipse/forma/releases/download/v0.3.0/forma-0.3.0-darwin-arm64.tar.gz
+mkdir -p "$HOME/forma-0.3.0"
+tar -xzf forma-0.3.0-darwin-arm64.tar.gz -C "$HOME/forma-0.3.0"
+"$HOME/forma-0.3.0/bin/forma" explorer /path/to/project
+```
 
 ## Run locally
 
-Use Node 22.12 or later and a Forma CLI with graph support. From the repository root run
+To work on the viewer, use Node 22.12 or later and a Forma CLI with graph support. From the repository root run
 
 ```sh
 npm ci
