@@ -2,7 +2,11 @@
 
 Forma Explorer opens on the product overview. Explore the architecture, trace a feature, inspect contracts and evaluation results, or add a note. The [viewer guide](prototype/README.md) covers navigation and diagrams. The [Centurion guide](prototype/observed-sequences.md) explains how to compare recorded workflows with an authored model.
 
-## Install
+## Status
+
+Version 0.2.0 of the viewer ships in Forma 0.3.0.
+
+## Getting started
 
 The viewer is part of the `forma` program, so there is nothing to install from
 this repository.
@@ -19,7 +23,7 @@ tar -xzf forma-0.3.0-darwin-arm64.tar.gz -C "$HOME/forma-0.3.0"
 
 ## Run locally
 
-To work on the viewer, use Node 22.12 or later and a Forma CLI with graph support. From the repository root run
+To work on the viewer, use Node.js 22.22.2 or later (24.15 or later on Node 24) and a Forma CLI with graph support. From the repository root run
 
 ```sh
 npm ci
@@ -47,3 +51,17 @@ version stops the build until its text is checked.
 ## Verify
 
 Run `npm run typecheck` for the projection and analysis modules, `npm test` for the viewer and `npm run build` for the distributable page. Forma's `make viewer-test` also compares the graph and query fixtures in testdata against the server responses for Lending Desk, Game Engine and two linked test projects. Review any API changes in both projects.
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [Viewer guide](prototype/README.md) | Navigation, projections and diagrams |
+| [Centurion guide](prototype/observed-sequences.md) | Comparing recorded workflows with an authored model |
+| [Viewer behavior](docs/spec.md) | What the viewer does |
+| [Architecture](docs/architecture.md) | How the viewer is put together |
+| [Decision records](docs/adr/README.md) | Why it is built this way |
+
+## License
+
+Forma Explorer is under the [MIT license](LICENSE).
